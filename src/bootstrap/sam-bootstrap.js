@@ -295,7 +295,13 @@ const SAMBootstrap = (() => {
 
   function recoverInterrupted(platform, environment) {
     const paths = pathsFor(platform, environment);
-    if (!platform.exists(paths.journal)) return { status: "none" };
+    if (!platform.exists(paths.journal)) {
+      // A remove-then-move journal write may be interrupted before promotion.
+      // Preserve ambiguous transaction material; never run or overwrite the Core.
+      const remnants = [`${paths.journal}.next`, paths.stage, paths.backup, paths.backupMetadata, `${paths.metadata}.next`];
+      ensure(!remnants.some((path) => platform.exists(path)), "RECOVERY_REQUIRED", "Transaction journal is missing but recovery material remains. No Core was selected; recovery material was retained.");
+      return { status: "none" };
+    }
     const journal = readJson(platform, paths.journal, "CORRUPT_JOURNAL");
     ensure(journal.schema === "sam-core-transaction/v1" && journal.environment === environment, "CORRUPT_JOURNAL", "Transaction journal is invalid.");
 

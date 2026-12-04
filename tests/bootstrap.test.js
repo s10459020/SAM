@@ -404,6 +404,32 @@ function test(name, body) { tests.push({ name, body }); }
     assert.equal(platform.exists(first.paths.core), true);
   });
 
+  test("missing journal with transaction remnants fails closed", () => {
+    for (const remnant of ["journalNext", "stage", "backup", "backupMetadata", "metadataNext"]) {
+      const platform = fakePlatform();
+      const installed = api.installCandidate(platform, candidate(api, "0.1.0"));
+      const p = installed.paths;
+      const target = ({journalNext: p.journal + ".next", stage: p.stage, backup: p.backup, backupMetadata: p.backupMetadata, metadataNext: p.metadata + ".next"})[remnant];
+      platform.writeText(target, "interrupted transaction");
+      assert.throws(() => api.recoverInterrupted(platform, "test"), (error) => error.code === "RECOVERY_REQUIRED");
+      assert.equal(platform.readText(target), "interrupted transaction");
+      assert.equal(api.inspectInstalled(platform, "test").metadata.version, "0.1.0");
+    }
+  });
+
+  test("orphaned journal replacement blocks execution and remote install", async () => {
+    const platform = fakePlatform({ installedAction: "rescue" });
+    const installed = api.installCandidate(platform, candidate(api, "0.1.0"));
+    platform.writeText(installed.paths.journal + ".next", "interrupted journal replacement");
+    configureRemote(api, platform, { version: "0.2.0" });
+    const result = await api.main(platform);
+    assert.equal(result.status, "safe-stop");
+    assert.equal(result.error.code, "RECOVERY_REQUIRED");
+    assert.equal(platform.runCount, 0);
+    assert.equal(platform.requestLog.length, 0);
+    assert.equal(platform.readText(installed.paths.journal + ".next"), "interrupted journal replacement");
+  });
+
   let passed = 0;
   for (const item of tests) {
     try {
