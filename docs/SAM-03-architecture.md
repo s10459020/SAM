@@ -43,6 +43,8 @@ The Bootstrap pins all of the following:
 - Release asset API URL derived from the pinned Repository and numeric Asset ID.
 - Manifest schema, Bootstrap compatibility range, data schema, exact bytes, and SHA-256.
 
+The v1 manifest contains only `schema`, `channel`, `version`, `dataSchema`, `entry`, `bootstrap.min`, `bootstrap.maxExclusive`, `releaseTag`, `buildCommit`, and `asset` (`name`, `bytes`, `sha256`). The Bootstrap validates every operational field; rights and publication decisions live in the separate publication review.
+
 GitHub documents SHA-256 asset digests and binary download responses, including `200` or redirect behavior: <https://docs.github.com/en/rest/releases/assets>. GitHub immutable releases lock the associated tag and assets after publication: <https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases>.
 
 The manifest asset and Core asset must each match GitHub's `sha256:` digest. The Core must also match the digest and byte count in the verified manifest. A digest detects byte changes relative to the metadata received over the same GitHub trust path; it is not independent publisher authentication or signature verification.

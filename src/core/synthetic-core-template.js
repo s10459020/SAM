@@ -1,9 +1,6 @@
 // SAM synthetic Core candidate. Generated values are replaced by scripts/build_candidates.py.
 const SAM_CORE_INFO = Object.freeze({
-  schema: "sam-core/v1",
-  channel: "test",
   version: "__SAM_VERSION__",
-  dataSchema: 1,
   increment: __SAM_INCREMENT__,
   label: "__SAM_LABEL__",
 });

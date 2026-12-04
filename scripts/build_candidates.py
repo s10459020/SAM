@@ -43,9 +43,6 @@ def main() -> int:
 
     template = TEMPLATE.read_text(encoding="utf-8")
     bootstrap_bytes = BOOTSTRAP.read_text(encoding="utf-8").replace("\r\n", "\n").encode("utf-8")
-    bootstrap_path = OUTPUT_ROOT / "sam-bootstrap.js"
-    bootstrap_path.parent.mkdir(parents=True, exist_ok=True)
-    bootstrap_path.write_bytes(bootstrap_bytes)
     candidates: list[dict[str, object]] = []
     for candidate in CANDIDATES:
         output_directory = OUTPUT_ROOT / str(candidate["directory"])
@@ -69,13 +66,6 @@ def main() -> int:
                 "bytes": len(core_bytes),
                 "sha256": digest,
             },
-            "publication": {
-                "releaseKind": "prerelease",
-                "repositoryId": 1483096369,
-                "thirdPartyCode": False,
-                "binaryAssets": False,
-                "licenseApproval": "required-before-publication",
-            },
         }
         manifest_bytes = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
         manifest_path.write_bytes(manifest_bytes)
@@ -93,7 +83,7 @@ def main() -> int:
     summary = {
         "buildCommit": args.build_commit,
         "bootstrap": {
-            "path": "artifacts/sam-03/sam-bootstrap.js",
+            "path": "src/bootstrap/sam-bootstrap.js",
             "bytes": len(bootstrap_bytes),
             "sha256": hashlib.sha256(bootstrap_bytes).hexdigest(),
         },

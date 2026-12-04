@@ -36,7 +36,7 @@ node tests/bootstrap.test.js
 node tests/candidates.test.js
 ```
 
-See `docs/SAM-03-architecture.md`, `docs/SAM-03-iphone-procedure.md`, and `docs/SAM-03-publication-review.md` for the trust contract, phone procedure, and publication blockers.
+See `docs/SAM-03-architecture.md`, `docs/SAM-03-iphone-procedure.md`, and `docs/SAM-03-publication-review.md` for the contract, phone procedure, and publication blockers. The generated `artifacts/sam-03/candidate-summary.json` records exact bytes and hashes; Issue #2 contains the test result.
 
 ## Collaboration
 

@@ -100,7 +100,6 @@ function configureRemote(api, platform, overrides = {}) {
     releaseTag: "sam-core-test-v0.1.0",
     buildCommit: "a".repeat(40),
     asset: { name: "sam-core-test.js", bytes: core.length, sha256: coreDigest },
-    publication: {},
     ...(overrides.manifest || {}),
   };
   if (overrides.manifestAsset) Object.assign(manifest.asset, overrides.manifestAsset);

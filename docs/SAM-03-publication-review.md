@@ -3,7 +3,7 @@
 ## Prepared content
 
 - Two generated, single-file synthetic Test Core candidates.
-- One exact, single-file Bootstrap import candidate with recorded bytes and SHA-256.
+- `src/bootstrap/sam-bootstrap.js` is the single-file Bootstrap import candidate; its bytes and SHA-256 are recorded in the build summary.
 - One JSON manifest per candidate using `sam-core-release/v1`.
 - Text-only JavaScript and JSON; no images, fonts, archives, credentials, personal data, financial data, MoneyWidget content, or backend configuration.
 - Candidate tags: `sam-core-test-v0.1.0` and `sam-core-test-v0.2.0`.
@@ -11,7 +11,7 @@
 
 ## Rights review
 
-The implementation and candidates are original project code generated for this Repository. No third-party source or binary asset is intentionally included. Documentation links are references, not vendored content. A repository license and the owner's authorization for public source/artifact publication have not been established; manifests therefore state `licenseApproval: required-before-publication`.
+The implementation and candidates are original project code generated for this Repository. No third-party source or binary asset is intentionally included. Documentation links are references, not vendored content. A repository license and the owner's authorization for public source/artifact publication have not been established.
 
 ## Publication blockers and next approval
 
