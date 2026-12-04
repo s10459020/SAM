@@ -5,6 +5,8 @@ dist/
 node_modules/
 .cache/
 coverage/
+__pycache__/
+*.py[cod]
 
 # Logs and temporary files
 *.log

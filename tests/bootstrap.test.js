@@ -1,0 +1,378 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const ROOT = path.resolve(__dirname, "..");
+
+async function loadBootstrap() {
+  const source = fs.readFileSync(path.join(ROOT, "src", "bootstrap", "sam-bootstrap.js"), "utf8");
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  return new AsyncFunction(`${source}\nreturn SAMBootstrap;`)();
+}
+
+function utf8(value) {
+  return Array.from(Buffer.from(value, "utf8"));
+}
+
+function fakePlatform(options = {}) {
+  const files = new Map();
+  const requests = new Map();
+  const requestLog = [];
+  const notifications = [];
+  let runCount = 0;
+  const platform = {
+    files,
+    requests,
+    requestLog,
+    notifications,
+    get runCount() { return runCount; },
+    documentsDirectory: () => "/documents",
+    joinPath: (left, right) => `${left.replace(/\/$/, "")}/${right.replace(/^\//, "")}`,
+    exists: (target) => files.has(target),
+    createDirectory: () => {},
+    readBytes: (target) => Array.from(files.get(target)),
+    writeBytes: (target, bytes) => files.set(target, Array.from(bytes)),
+    readText: (target) => Buffer.from(files.get(target)).toString("utf8"),
+    writeText: (target, text) => files.set(target, utf8(text)),
+    copy: (source, destination) => files.set(destination, Array.from(files.get(source))),
+    move: (source, destination) => {
+      files.set(destination, Array.from(files.get(source)));
+      files.delete(source);
+    },
+    remove: (target) => files.delete(target),
+    decodeUtf8: (bytes) => Buffer.from(bytes).toString("utf8"),
+    compileModule: (source) => new Function("module", "exports", source),
+    request: async (url) => {
+      requestLog.push(url);
+      if (!requests.has(url)) throw new Error(`offline/unmapped: ${url}`);
+      const response = requests.get(url);
+      if (response instanceof Error) throw response;
+      return { ...response, bytes: Array.from(response.bytes) };
+    },
+    chooseEnvironment: async () => options.environment || "test",
+    chooseInstalledAction: async () => options.installedAction || "run",
+    confirm: async () => options.confirm !== false,
+    notify: async (title, message) => notifications.push({ title, message }),
+    runCore: async () => { runCount += 1; if (options.runError) throw options.runError; },
+  };
+  return platform;
+}
+
+function candidate(api, version, marker = "one") {
+  const source = `module.exports = { info: ${JSON.stringify({ version })}, run: async () => ${JSON.stringify(marker)} };\n`;
+  const bytes = utf8(source);
+  return {
+    environment: "test",
+    bytes,
+    sha256: api.sha256Hex(bytes),
+    manifest: {
+      schema: "sam-core-release/v1",
+      channel: "test",
+      version,
+      dataSchema: 1,
+      entry: "module.exports.run",
+      bootstrap: { min: "1.0.0", maxExclusive: "2.0.0" },
+      releaseTag: `sam-core-test-v${version}`,
+      buildCommit: "a".repeat(40),
+      asset: { name: "sam-core-test.js", bytes: bytes.length, sha256: api.sha256Hex(bytes) },
+    },
+    release: { id: version === "0.1.0" ? 101 : 102, tag_name: `sam-core-test-v${version}`, prerelease: true },
+    asset: { id: version === "0.1.0" ? 201 : 202, name: "sam-core-test.js" },
+  };
+}
+
+function response(bytes, finalUrl = "https://api.github.com/result") {
+  return { statusCode: 200, finalUrl, bytes: Array.from(bytes), headers: {} };
+}
+
+function configureRemote(api, platform, overrides = {}) {
+  const core = overrides.coreBytes || candidate(api, "0.1.0").bytes;
+  const coreDigest = api.sha256Hex(core);
+  const manifest = {
+    schema: "sam-core-release/v1",
+    channel: "test",
+    version: "0.1.0",
+    dataSchema: 1,
+    entry: "module.exports.run",
+    bootstrap: { min: "1.0.0", maxExclusive: "2.0.0" },
+    releaseTag: "sam-core-test-v0.1.0",
+    buildCommit: "a".repeat(40),
+    asset: { name: "sam-core-test.js", bytes: core.length, sha256: coreDigest },
+    publication: {},
+    ...(overrides.manifest || {}),
+  };
+  if (overrides.manifestAsset) Object.assign(manifest.asset, overrides.manifestAsset);
+  const manifestBytes = utf8(`${JSON.stringify(manifest)}\n`);
+  const manifestDigest = api.sha256Hex(manifestBytes);
+  const manifestUrl = "https://api.github.com/repos/s10459020/SAM/releases/assets/301";
+  const coreUrl = overrides.coreUrl || "https://api.github.com/repos/s10459020/SAM/releases/assets/302";
+  const release = {
+    id: 401,
+    tag_name: "sam-core-test-v0.1.0",
+    draft: false,
+    prerelease: true,
+    assets: [
+      { id: 301, name: "sam-core-test.manifest.json", state: "uploaded", url: manifestUrl, size: manifestBytes.length, digest: `sha256:${manifestDigest}` },
+      { id: 302, name: "sam-core-test.js", state: "uploaded", url: coreUrl, size: core.length, digest: `sha256:${coreDigest}` },
+    ],
+  };
+  const repositoryUrl = "https://api.github.com/repositories/1483096369";
+  const releasesUrl = "https://api.github.com/repos/s10459020/SAM/releases?per_page=20";
+  platform.requests.set(repositoryUrl, response(utf8(JSON.stringify({
+    id: 1483096369,
+    full_name: "s10459020/SAM",
+    private: overrides.privateRepository === true,
+  }))));
+  platform.requests.set(releasesUrl, response(utf8(JSON.stringify([release]))));
+  platform.requests.set(manifestUrl, response(overrides.manifestDownloadBytes || manifestBytes, overrides.manifestFinalUrl));
+  platform.requests.set(coreUrl, response(overrides.coreDownloadBytes || core, overrides.coreFinalUrl));
+  return { manifest, manifestBytes, core, coreUrl, manifestUrl, release };
+}
+
+function writeJournal(api, platform, cand, previous) {
+  const paths = api.pathsFor(platform, "test");
+  const metadata = {
+    schema: "sam-installed-core/v1",
+    channel: "test",
+    version: cand.manifest.version,
+    dataSchema: 1,
+    bytes: cand.bytes.length,
+    sha256: cand.sha256,
+    repositoryId: 1483096369,
+    releaseId: cand.release.id,
+    releaseTag: cand.release.tag_name,
+    assetId: cand.asset.id,
+    assetName: cand.asset.name,
+    installedAt: "2026-12-04T00:00:00.000Z",
+  };
+  platform.writeText(paths.journal, `${JSON.stringify({
+    schema: "sam-core-transaction/v1",
+    environment: "test",
+    phase: "staged",
+    candidate: { bytes: cand.bytes.length, sha256: cand.sha256 },
+    candidateMetadata: metadata,
+    previous: previous || null,
+  })}\n`);
+  return { paths, metadata };
+}
+
+const tests = [];
+function test(name, body) { tests.push({ name, body }); }
+
+(async () => {
+  const api = await loadBootstrap();
+
+  test("SHA-256 known vector", () => {
+    assert.equal(api.sha256Hex(utf8("abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  });
+
+  test("first install creates one confirmed effective Core", () => {
+    const platform = fakePlatform();
+    const installed = api.installCandidate(platform, candidate(api, "0.1.0"));
+    assert.equal(installed.status, "valid");
+    assert.equal(installed.metadata.version, "0.1.0");
+    assert.equal(platform.exists(installed.paths.journal), false);
+    assert.equal(platform.exists(installed.paths.backup), false);
+  });
+
+  test("valid Core normal load makes no remote request", async () => {
+    const platform = fakePlatform({ installedAction: "run" });
+    api.installCandidate(platform, candidate(api, "0.1.0"));
+    const result = await api.main(platform);
+    assert.equal(result.status, "core-ran");
+    assert.equal(platform.runCount, 1);
+    assert.equal(platform.requests.size, 0);
+  });
+
+  test("manual rescue skips Core execution", async () => {
+    const platform = fakePlatform({ installedAction: "rescue" });
+    api.installCandidate(platform, candidate(api, "0.1.0"));
+    const result = await api.main(platform);
+    assert.equal(result.status, "safe-stop");
+    assert.equal(platform.runCount, 0);
+  });
+
+  test("missing Core enters discovery and stops safely offline", async () => {
+    const platform = fakePlatform();
+    const result = await api.main(platform);
+    assert.equal(result.status, "safe-stop");
+    assert.equal(platform.runCount, 0);
+  });
+
+  test("corrupt Core is never executed", async () => {
+    const platform = fakePlatform();
+    const installed = api.installCandidate(platform, candidate(api, "0.1.0"));
+    platform.writeText(installed.paths.core, "corrupt");
+    const result = await api.main(platform);
+    assert.equal(result.status, "safe-stop");
+    assert.equal(platform.runCount, 0);
+  });
+
+  test("corrupt Core is quarantined and rescued by an exact candidate", async () => {
+    const platform = fakePlatform();
+    const installed = api.installCandidate(platform, candidate(api, "0.1.0"));
+    platform.writeText(installed.paths.core, "corrupt");
+    configureRemote(api, platform);
+    const result = await api.main(platform);
+    assert.equal(result.status, "installed");
+    assert.equal(platform.runCount, 0);
+    assert.equal(api.inspectInstalled(platform, "test").status, "valid");
+    assert.equal(platform.exists(installed.paths.backup), false);
+  });
+
+  test("unchanged Bootstrap replaces V1 with compatible V2 and preserves data", () => {
+    const platform = fakePlatform();
+    const first = api.installCandidate(platform, candidate(api, "0.1.0"));
+    platform.writeText(first.paths.counterData, '{"schema":1,"count":7}\n');
+    const second = api.installCandidate(platform, candidate(api, "0.2.0", "five"));
+    assert.equal(second.metadata.version, "0.2.0");
+    assert.equal(platform.readText(second.paths.counterData), '{"schema":1,"count":7}\n');
+  });
+
+  test("cancel before Core download makes no installation", async () => {
+    const platform = fakePlatform({ confirm: false });
+    const remote = configureRemote(api, platform);
+    const result = await api.fetchAndInstall(platform, "test");
+    assert.equal(result.status, "cancelled");
+    assert.equal(api.inspectInstalled(platform, "test").status, "missing");
+    assert.equal(platform.requestLog.includes(remote.coreUrl), false);
+  });
+
+  test("offline discovery rejects without state mutation", async () => {
+    const platform = fakePlatform();
+    await assert.rejects(api.discoverCandidate(platform, "test"), /offline\/unmapped/);
+    assert.equal(api.inspectInstalled(platform, "test").status, "missing");
+  });
+
+  test("wrong Core digest rejects", async () => {
+    const platform = fakePlatform();
+    const remote = configureRemote(api, platform);
+    platform.requests.set(remote.coreUrl, response(utf8("x".repeat(remote.core.length))));
+    await assert.rejects(api.fetchAndInstall(platform, "test"), (error) => error.code === "GITHUB_DIGEST_MISMATCH");
+  });
+
+  test("truncated Core rejects", async () => {
+    const platform = fakePlatform();
+    const remote = configureRemote(api, platform);
+    platform.requests.set(remote.coreUrl, response(remote.core.slice(0, -1)));
+    await assert.rejects(api.fetchAndInstall(platform, "test"), (error) => error.code === "TRUNCATED_ASSET");
+  });
+
+  test("wrong GitHub asset source rejects", async () => {
+    const platform = fakePlatform();
+    configureRemote(api, platform, { coreUrl: "https://example.invalid/core.js" });
+    await assert.rejects(api.discoverCandidate(platform, "test"), (error) => error.code === "ASSET_SOURCE");
+  });
+
+  test("path escape asset name rejects", async () => {
+    const platform = fakePlatform();
+    configureRemote(api, platform, { manifest: { asset: { name: "../core.js" } } });
+    await assert.rejects(api.discoverCandidate(platform, "test"), (error) => error.code === "ASSET_IDENTITY");
+  });
+
+  test("incompatible Bootstrap range rejects", async () => {
+    const platform = fakePlatform();
+    configureRemote(api, platform, { manifest: { bootstrap: { min: "2.0.0", maxExclusive: "3.0.0" } } });
+    await assert.rejects(api.discoverCandidate(platform, "test"), (error) => error.code === "BOOTSTRAP_INCOMPATIBLE");
+  });
+
+  test("untrusted redirect rejects", async () => {
+    const platform = fakePlatform();
+    const remote = configureRemote(api, platform);
+    platform.requests.set(remote.coreUrl, response(remote.core, "https://evil.invalid/payload"));
+    await assert.rejects(api.fetchAndInstall(platform, "test"), (error) => error.code === "UNTRUSTED_REDIRECT");
+  });
+
+  test("private repository stops before release discovery", async () => {
+    const platform = fakePlatform();
+    configureRemote(api, platform, { privateRepository: true });
+    await assert.rejects(api.discoverCandidate(platform, "test"), (error) => error.code === "PRIVATE_SOURCE");
+  });
+
+  test("first-install interruption resumes from verified staging", () => {
+    const platform = fakePlatform();
+    const cand = candidate(api, "0.1.0");
+    const { paths } = writeJournal(api, platform, cand, null);
+    platform.writeBytes(paths.stage, cand.bytes);
+    const recovered = api.recoverInterrupted(platform, "test");
+    assert.equal(recovered.status, "resumed");
+    assert.equal(api.inspectInstalled(platform, "test").status, "valid");
+  });
+
+  test("interrupted replacement restores confirmed previous Core", () => {
+    const platform = fakePlatform();
+    const first = api.installCandidate(platform, candidate(api, "0.1.0"));
+    const previous = first.metadata;
+    const oldBytes = platform.readBytes(first.paths.core);
+    const next = candidate(api, "0.2.0", "five");
+    const { paths } = writeJournal(api, platform, next, previous);
+    platform.writeBytes(paths.stage, next.bytes);
+    platform.writeBytes(paths.backup, oldBytes);
+    platform.writeText(paths.backupMetadata, `${JSON.stringify(previous)}\n`);
+    platform.remove(paths.core);
+    const recovered = api.recoverInterrupted(platform, "test");
+    assert.equal(recovered.status, "restored");
+    assert.equal(recovered.installed.metadata.version, "0.1.0");
+  });
+
+  test("interrupted confirmation completes verified promoted Core", () => {
+    const platform = fakePlatform();
+    const first = api.installCandidate(platform, candidate(api, "0.1.0"));
+    const previous = first.metadata;
+    const oldBytes = platform.readBytes(first.paths.core);
+    const next = candidate(api, "0.2.0", "five");
+    const { paths } = writeJournal(api, platform, next, previous);
+    platform.writeBytes(paths.core, next.bytes);
+    platform.writeBytes(paths.backup, oldBytes);
+    platform.writeText(paths.backupMetadata, `${JSON.stringify(previous)}\n`);
+    const recovered = api.recoverInterrupted(platform, "test");
+    assert.equal(recovered.status, "completed");
+    assert.equal(recovered.installed.metadata.version, "0.2.0");
+    assert.equal(platform.exists(paths.backup), false);
+  });
+
+  test("reentry with unrecoverable journal retains material and stops", () => {
+    const platform = fakePlatform();
+    const cand = candidate(api, "0.1.0");
+    const { paths } = writeJournal(api, platform, cand, null);
+    platform.writeText(paths.stage, "bad");
+    assert.throws(() => api.recoverInterrupted(platform, "test"), (error) => error.code === "RECOVERY_REQUIRED");
+    assert.equal(platform.exists(paths.journal), true);
+    assert.equal(platform.exists(paths.stage), true);
+  });
+
+  test("incompatible persisted data blocks replacement", () => {
+    const platform = fakePlatform();
+    const first = api.installCandidate(platform, candidate(api, "0.1.0"));
+    platform.writeText(first.paths.counterData, '{"schema":2,"count":7}\n');
+    assert.throws(() => api.installCandidate(platform, candidate(api, "0.2.0")), (error) => error.code === "DATA_SCHEMA_INCOMPATIBLE");
+    assert.equal(platform.readText(first.paths.counterData), '{"schema":2,"count":7}\n');
+  });
+
+  test("successful transaction cleans only temporary recovery material", () => {
+    const platform = fakePlatform();
+    const first = api.installCandidate(platform, candidate(api, "0.1.0"));
+    const second = api.installCandidate(platform, candidate(api, "0.2.0"));
+    assert.equal(second.status, "valid");
+    for (const temporary of [second.paths.stage, second.paths.backup, second.paths.backupMetadata, second.paths.journal]) {
+      assert.equal(platform.exists(temporary), false);
+    }
+    assert.equal(platform.exists(first.paths.core), true);
+  });
+
+  let passed = 0;
+  for (const item of tests) {
+    try {
+      await item.body();
+      passed += 1;
+      console.log(`PASS ${item.name}`);
+    } catch (error) {
+      console.error(`FAIL ${item.name}`);
+      console.error(error && error.stack ? error.stack : error);
+      process.exitCode = 1;
+    }
+  }
+  console.log(`RESULT ${passed}/${tests.length} passed`);
+})();

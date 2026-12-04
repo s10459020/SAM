@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/s10459020/SAM/blob/main/docs/release-manifest-v1.schema.json",
+  "title": "SAM Core release manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "channel", "version", "dataSchema", "entry", "bootstrap", "releaseTag", "buildCommit", "asset", "publication"],
+  "properties": {
+    "schema": { "const": "sam-core-release/v1" },
+    "channel": { "enum": ["official", "test"] },
+    "version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?$" },
+    "dataSchema": { "type": "integer", "minimum": 1 },
+    "entry": { "const": "module.exports.run" },
+    "bootstrap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "maxExclusive"],
+      "properties": { "min": { "type": "string" }, "maxExclusive": { "type": "string" } }
+    },
+    "releaseTag": { "type": "string", "minLength": 1 },
+    "buildCommit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "bytes", "sha256"],
+      "properties": {
+        "name": { "type": "string", "enum": ["sam-core-official.js", "sam-core-test.js"] },
+        "bytes": { "type": "integer", "minimum": 1, "maximum": 524288 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "publication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["releaseKind", "repositoryId", "thirdPartyCode", "binaryAssets", "licenseApproval"],
+      "properties": {
+        "releaseKind": { "enum": ["stable", "prerelease"] },
+        "repositoryId": { "const": 1483096369 },
+        "thirdPartyCode": { "type": "boolean" },
+        "binaryAssets": { "type": "boolean" },
+        "licenseApproval": { "type": "string" }
+      }
+    }
+  }
+}

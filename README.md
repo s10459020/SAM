@@ -24,7 +24,19 @@ dist/           Generated single-file publication output (ignored)
 
 ## Current status
 
-Environment initialization only. No release, product feature, or phone operation is included in the initial commit.
+SAM-03 local candidate work is in progress. Source, tests, and candidate artifacts remain local pending a separate publication approval. No Release or phone operation has been performed.
+
+## Local verification
+
+The Bootstrap regression suite uses an injected in-memory platform and the actual Bootstrap JavaScript. Candidate builds are deterministic for a supplied source Commit:
+
+```text
+python scripts/build_candidates.py --build-commit <40-character-source-commit>
+node tests/bootstrap.test.js
+node tests/candidates.test.js
+```
+
+See `docs/SAM-03-architecture.md`, `docs/SAM-03-iphone-procedure.md`, and `docs/SAM-03-publication-review.md` for the trust contract, phone procedure, and publication blockers.
 
 ## Collaboration
 
