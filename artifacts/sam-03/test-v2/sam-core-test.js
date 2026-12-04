@@ -73,6 +73,42 @@ module.exports = Object.freeze({
     if (context.environmentRoot !== expectedRoot) {
       throw new Error("Synthetic test Core root does not match the fixed test root.");
     }
+    // Fault injection is available only inside this remotely delivered Test Core.
+    const corePath = fileManager.joinPath(expectedRoot, "core.js");
+    const metadataPath = fileManager.joinPath(expectedRoot, "current.json");
+    const journalPath = fileManager.joinPath(expectedRoot, "transaction.json");
+    const menu = new Alert();
+    menu.title = `SAM ${SAM_CORE_INFO.label}`;
+    menu.message = "Synthetic Test environment only.";
+    menu.addAction("Run counter");
+    menu.addAction("Show Test status");
+    menu.addAction("Make Test Core missing");
+    menu.addAction("Corrupt Test Core");
+    menu.addDestructiveAction("Delete entire Test root");
+    menu.addCancelAction("Cancel");
+    const action = await menu.presentSheet();
+    if (action === 1) {
+      const status = new Alert();
+      status.title = "SAM Test status";
+      status.message = [corePath, metadataPath, journalPath, fileManager.joinPath(expectedRoot,"core.recovery.js"), fileManager.joinPath(expectedRoot,"current.recovery.json"), journalPath+".next"].map(p => p.split("/").pop()+": "+(fileManager.fileExists(p)?"present":"absent")).join("\n");
+      status.addAction("OK");
+      await status.presentAlert();
+      return {status:"diagnostics"};
+    }
+    if ([2,3,4].includes(action)) {
+      if (fileManager.fileExists(journalPath) || fileManager.fileExists(journalPath+".next")) throw new Error("Unresolved transaction; no diagnostic mutation.");
+      const confirm = new Alert();
+      confirm.title = "Test root only";
+      confirm.message = action === 4 ? "Permanently delete the isolated Test root and synthetic counter." : "Intentionally damage only Test Core; synthetic data and metadata remain.";
+      confirm.addDestructiveAction("Confirm");
+      confirm.addCancelAction("Cancel");
+      if (await confirm.presentAlert() !== 0) return {status:"cancelled"};
+      if (action === 2 && fileManager.fileExists(corePath)) fileManager.remove(corePath);
+      if (action === 3) fileManager.writeString(corePath,"// SAM deliberate corruption fixture\nthis is not valid JavaScript\n");
+      if (action === 4 && fileManager.fileExists(expectedRoot)) fileManager.remove(expectedRoot);
+      return {status:"fault-injected",action};
+    }
+    if (action !== 0) return {status:"cancelled"};
     const dataRoot = fileManager.joinPath(expectedRoot, "data");
     fileManager.createDirectory(dataRoot, true);
     const counterPath = fileManager.joinPath(dataRoot, "counter.json");

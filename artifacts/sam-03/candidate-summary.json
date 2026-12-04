@@ -1,5 +1,5 @@
 {
-  "buildCommit": "aecb10a704cd254878e6edc0b9d8c920b07da82e",
+  "buildCommit": "cef0817a483e1ea4640d93e703a8209a94c30bc5",
   "bootstrap": {
     "path": "src/bootstrap/sam-bootstrap.js",
     "bytes": 39250,
@@ -9,18 +9,18 @@
     {
       "directory": "artifacts/sam-03/test-v1",
       "version": "0.1.0",
-      "coreBytes": 3843,
-      "coreSha256": "7e534cbaaad29baa9135314b9e6fbc462e157ca750d159151c739e51b3604bec",
+      "coreBytes": 6123,
+      "coreSha256": "3e0a0c6371d537ffe99dc1c6f29cd1e7c6bd57bc43fc834e506a3f74acbf515a",
       "manifestBytes": 454,
-      "manifestSha256": "e53e36105785c7ef665896a892118bc8776c06fb6e4282853e14f259bc69c611"
+      "manifestSha256": "9632b1f9a7ba09ec74b9c162b0acaaa1270f85bc8c2ccaf01ab4bd1a7cc8bd26"
     },
     {
       "directory": "artifacts/sam-03/test-v2",
       "version": "0.2.0",
-      "coreBytes": 3843,
-      "coreSha256": "35cd6e180002b30fb1d842156bcf707f01e3628354dac15b92055ef1c449b0a4",
+      "coreBytes": 6123,
+      "coreSha256": "f1022c00f2db40502777a3bc6b9c762063b611f78a85b5e931be95b141af04ee",
       "manifestBytes": 454,
-      "manifestSha256": "ddfe892f5d36aa57fa43ee6ec1f13fbea4b7ec64622d2389c565fc7d9b456271"
+      "manifestSha256": "c03fcb6bf91976af7141f662c950300528400ed0fa2d06ccaa7e04fed0635a79"
     }
   ]
 }

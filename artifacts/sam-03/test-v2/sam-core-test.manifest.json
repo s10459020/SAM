@@ -9,10 +9,10 @@
     "maxExclusive": "2.0.0"
   },
   "releaseTag": "sam-core-test-v0.2.0",
-  "buildCommit": "aecb10a704cd254878e6edc0b9d8c920b07da82e",
+  "buildCommit": "cef0817a483e1ea4640d93e703a8209a94c30bc5",
   "asset": {
     "name": "sam-core-test.js",
-    "bytes": 3843,
-    "sha256": "35cd6e180002b30fb1d842156bcf707f01e3628354dac15b92055ef1c449b0a4"
+    "bytes": 6123,
+    "sha256": "f1022c00f2db40502777a3bc6b9c762063b611f78a85b5e931be95b141af04ee"
   }
 }
