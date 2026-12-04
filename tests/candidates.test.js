@@ -41,8 +41,10 @@ function loadCandidate(directory) {
 (async () => {
   const summary = JSON.parse(fs.readFileSync(path.join(ROOT, "artifacts", "sam-03", "candidate-summary.json"), "utf8"));
   const bootstrapBytes = fs.readFileSync(path.join(ROOT, "artifacts", "sam-03", "sam-bootstrap.js"));
+  const bootstrapSource = fs.readFileSync(path.join(ROOT, "src", "bootstrap", "sam-bootstrap.js"), "utf8").replace(/\r\n/g, "\n");
   assert.equal(bootstrapBytes.length, summary.bootstrap.bytes);
   assert.equal(crypto.createHash("sha256").update(bootstrapBytes).digest("hex"), summary.bootstrap.sha256);
+  assert.equal(bootstrapBytes.toString("utf8"), bootstrapSource);
   const v1 = loadCandidate("test-v1");
   const v2 = loadCandidate("test-v2");
   const context = {

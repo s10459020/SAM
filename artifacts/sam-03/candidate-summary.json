@@ -1,0 +1,26 @@
+{
+  "buildCommit": "eeea991bf9520728050285616c9dd7b3f7ec316d",
+  "bootstrap": {
+    "path": "artifacts/sam-03/sam-bootstrap.js",
+    "bytes": 32475,
+    "sha256": "289e89b36c0427479591957c27ed4e51c63f8e3e396b107054276bd68e678b92"
+  },
+  "candidates": [
+    {
+      "directory": "artifacts/sam-03/test-v1",
+      "version": "0.1.0",
+      "coreBytes": 3904,
+      "coreSha256": "99a3d156e1b83c3c8a04b277a85f00d5b6a65b2f19e8630bdab825986fa112b5",
+      "manifestBytes": 652,
+      "manifestSha256": "95d974c48cc6c648fcf9e1fbdfe3713ae6905ac3ba677c5c22be158a2aab8fab"
+    },
+    {
+      "directory": "artifacts/sam-03/test-v2",
+      "version": "0.2.0",
+      "coreBytes": 3904,
+      "coreSha256": "4f1100149f254848fc188b20b64be0dda7b7121773d0274883a30d4df6b7d762",
+      "manifestBytes": 652,
+      "manifestSha256": "ab646ec9df352e891bc404924c701421ad1e3cffb780c1c7d2903d4b5a41c2d7"
+    }
+  ]
+}

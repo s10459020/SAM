@@ -1,0 +1,25 @@
+{
+  "schema": "sam-core-release/v1",
+  "channel": "test",
+  "version": "0.1.0",
+  "dataSchema": 1,
+  "entry": "module.exports.run",
+  "bootstrap": {
+    "min": "1.0.0",
+    "maxExclusive": "2.0.0"
+  },
+  "releaseTag": "sam-core-test-v0.1.0",
+  "buildCommit": "eeea991bf9520728050285616c9dd7b3f7ec316d",
+  "asset": {
+    "name": "sam-core-test.js",
+    "bytes": 3904,
+    "sha256": "99a3d156e1b83c3c8a04b277a85f00d5b6a65b2f19e8630bdab825986fa112b5"
+  },
+  "publication": {
+    "releaseKind": "prerelease",
+    "repositoryId": 1483096369,
+    "thirdPartyCode": false,
+    "binaryAssets": false,
+    "licenseApproval": "required-before-publication"
+  }
+}
