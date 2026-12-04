@@ -12,13 +12,16 @@ These rules apply to the entire repository.
 ## Coordination channel and protocol
 
 - GitHub Issues are the primary two-way communication channel.
+- Use one Issue per independently reviewable delivery; a delivery may cover one, multiple, or part of a Task.
 - Allowed message types are `REQUEST`, `CLARIFICATION`, `RESULT`, and `REVIEW`.
 - Each message must include the Task ID, instruction identifier, related message reference, and applicable version.
-- Engineering results must report the Commit, test results, limitations, and unfinished work.
+- Within an authorized Task and approved public source scope, push engineering source to an independent branch as the normal delivery; report the fixed remote Commit, reproducible test evidence, limitations, and unfinished work. A Pull Request is optional for review.
+- Test Pre-releases and stable Releases require separate approved deliveries. Merging to `main`, creating tags, and publishing Releases require separate authorization.
 
 ## Safety and repository boundaries
 
 - Do not transmit credentials, real financial data, or unauthorized private information.
 - MoneyWidget is a separate Repository and must not be modified from this project.
+- Do not change other projects from a SAM delivery.
 - Keep production and test environments isolated.
 - Do not publish a Release, implement product functionality, or operate a phone unless a later valid Task explicitly authorizes it.
