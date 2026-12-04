@@ -41,19 +41,28 @@ jobs:
             test "$(wc -c < "$dir/sam-core-test.manifest.json")" = 455
             jq -e --arg tag "$tag" --arg v "$v" --arg target "$TARGET" '.releaseTag == $tag and .version == $v and .buildCommit == $target and .channel == "test" and .dataSchema == 1' "$dir/sam-core-test.manifest.json"
             test -z "$(git ls-remote --tags origin "refs/tags/$tag")"
-            gh api repos/s10459020/SAM/releases --paginate | jq -s -e --arg tag "$tag" 'add | all(.tag_name != $tag)' >/dev/null
           done
           echo 'PREFLIGHT PASS'
-      - name: Create only approved drafts and validate uploaded bytes
+      - name: Recover and validate the two already-created approved drafts
         run: |
           set -euo pipefail
           cd candidate
           for v in 0.3.0 0.4.0; do
             tag="sam-core-test-v$v"
             dir="artifacts/sam-14/$v"
-            gh release create "$tag" "$dir/sam-core-test.js" "$dir/sam-core-test.manifest.json" --target "$TARGET" --draft --prerelease --latest=false --title "SAM isolated Test $v" --notes "Approved synthetic SAM-14 test only. Not an official stable release. Source $TARGET. No license granted by publication."
-            gh api repos/s10459020/SAM/releases --paginate | jq -s -e --arg tag "$tag" 'add | map(select(.tag_name == $tag)) | if length == 1 then .[0] else error("draft identity") end' > draft.json
-            jq -e --arg tag "$tag" --arg target "$TARGET" '.draft == true and .prerelease == true and .tag_name == $tag and .target_commitish == $target and (.assets|length)==2' draft.json
+            found=false
+            for attempt in 1 2 3 4 5 6; do
+              gh api repos/s10459020/SAM/releases --paginate > release-list.json
+              if jq -s -e --arg tag "$tag" 'add | map(select(.tag_name == $tag)) | if length == 1 then .[0] else empty end' release-list.json > draft.json && test -s draft.json; then
+                found=true
+                break
+              fi
+              sleep 2
+            done
+            test "$found" = true
+            jq -e --arg tag "$tag" --arg target "$TARGET" --arg v "$v" '.draft == true and .prerelease == true and .tag_name == $tag and .target_commitish == $target and .name == ("SAM isolated Test "+$v) and .body == ("Approved synthetic SAM-14 test only. Not an official stable release. Source "+$target+". No license granted by publication.") and (.assets|length)==2' draft.json
+            jq '{id,tag_name,target_commitish,draft,prerelease,assets:[.assets[]|{id,name,size,digest}]}' draft.json
+            cp draft.json "$RUNNER_TEMP/draft-$v.json"
             for file in sam-core-test.js sam-core-test.manifest.json; do
               id=$(jq -er --arg file "$file" '.assets[]|select(.name==$file)|.id' draft.json)
               gh api -H 'Accept: application/octet-stream' "repos/s10459020/SAM/releases/assets/$id" > readback
@@ -68,7 +77,8 @@ jobs:
           for v in 0.3.0 0.4.0; do
             tag="sam-core-test-v$v"
             dir="artifacts/sam-14/$v"
-            gh release edit "$tag" --draft=false --prerelease --latest=false
+            rid=$(jq -er .id "$RUNNER_TEMP/draft-$v.json")
+            gh api -X PATCH "repos/s10459020/SAM/releases/$rid" -F draft=false -F prerelease=true -f make_latest=false --jq '{id,tag_name,draft,prerelease}'
             test "$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)" = "$TARGET"
             curl --fail --silent --show-error --retry 3 "https://api.github.com/repos/s10459020/SAM/releases/tags/$tag" > release.json
             jq -e --arg tag "$tag" '.draft == false and .prerelease == true and .tag_name == $tag and (.assets|length)==2' release.json
