@@ -27,7 +27,7 @@ SAM/
 1. Bootstrap shows Official first and Test second. There is no automatic Test fallback.
 2. If the chosen environment has a valid installed Core, Bootstrap offers either normal execution or rescue. Normal execution makes no remote request.
 3. Rescue is selected before `importModule`, so it remains available after a Core bug. Missing, corrupt, incompatible, and syntactically unloadable Core is not executed.
-4. Discovery presents the exact repository, channel, Release ID/tag, Asset ID/name, version, byte count, SHA-256, and current state before download approval.
+4. Test discovery lists eligible compatible remote candidates when more than one exists; newest is first, and the user can explicitly select another. Official remains latest only. The chosen candidate's exact repository, channel, Release ID/tag, Asset ID/name, version, byte count, SHA-256, and current state are presented before download approval.
 5. A confirmed candidate is downloaded, checked, staged, promoted, read back, and only then confirmed. Bootstrap asks the user to rerun before execution, avoiding same-process module-cache assumptions.
 
 Scriptable documents that `importModule` accepts an absolute file path and returns `module.exports`: <https://scriptable.app/docs/reference/importmodule/>.

@@ -53,6 +53,7 @@ function fakePlatform(options = {}) {
     },
     chooseEnvironment: async () => options.environment || "test",
     chooseInstalledAction: async () => options.installedAction || "run",
+    selectTestCandidate: async (candidates) => options.selectTestCandidate ? options.selectTestCandidate(candidates) : 0,
     confirm: async () => options.confirm !== false,
     notify: async (title, message) => notifications.push({ title, message }),
     runCore: async () => { runCount += 1; if (options.runError) throw options.runError; },
@@ -88,16 +89,18 @@ function response(bytes, finalUrl = "https://api.github.com/result") {
 }
 
 function configureRemote(api, platform, overrides = {}) {
-  const core = overrides.coreBytes || candidate(api, "0.1.0").bytes;
+  const version = overrides.version || "0.1.0";
+  const offset = version === "0.1.0" ? 0 : 100;
+  const core = overrides.coreBytes || candidate(api, version).bytes;
   const coreDigest = api.sha256Hex(core);
   const manifest = {
     schema: "sam-core-release/v1",
     channel: "test",
-    version: "0.1.0",
+    version,
     dataSchema: 1,
     entry: "module.exports.run",
     bootstrap: { min: "1.0.0", maxExclusive: "2.0.0" },
-    releaseTag: "sam-core-test-v0.1.0",
+    releaseTag: `sam-core-test-v${version}`,
     buildCommit: "a".repeat(40),
     asset: { name: "sam-core-test.js", bytes: core.length, sha256: coreDigest },
     ...(overrides.manifest || {}),
@@ -105,16 +108,16 @@ function configureRemote(api, platform, overrides = {}) {
   if (overrides.manifestAsset) Object.assign(manifest.asset, overrides.manifestAsset);
   const manifestBytes = utf8(`${JSON.stringify(manifest)}\n`);
   const manifestDigest = api.sha256Hex(manifestBytes);
-  const manifestUrl = "https://api.github.com/repos/s10459020/SAM/releases/assets/301";
-  const coreUrl = overrides.coreUrl || "https://api.github.com/repos/s10459020/SAM/releases/assets/302";
+  const manifestUrl = `https://api.github.com/repos/s10459020/SAM/releases/assets/${301 + offset}`;
+  const coreUrl = overrides.coreUrl || `https://api.github.com/repos/s10459020/SAM/releases/assets/${302 + offset}`;
   const release = {
-    id: 401,
-    tag_name: "sam-core-test-v0.1.0",
+    id: 401 + offset,
+    tag_name: `sam-core-test-v${version}`,
     draft: false,
     prerelease: true,
     assets: [
-      { id: 301, name: "sam-core-test.manifest.json", state: "uploaded", url: manifestUrl, size: manifestBytes.length, digest: `sha256:${manifestDigest}` },
-      { id: 302, name: "sam-core-test.js", state: "uploaded", url: coreUrl, size: core.length, digest: `sha256:${coreDigest}` },
+      { id: 301 + offset, name: "sam-core-test.manifest.json", state: "uploaded", url: manifestUrl, size: manifestBytes.length, digest: `sha256:${manifestDigest}` },
+      { id: 302 + offset, name: "sam-core-test.js", state: "uploaded", url: coreUrl, size: core.length, digest: `sha256:${coreDigest}` },
     ],
   };
   const repositoryUrl = "https://api.github.com/repositories/1483096369";
@@ -124,7 +127,9 @@ function configureRemote(api, platform, overrides = {}) {
     full_name: "s10459020/SAM",
     private: overrides.privateRepository === true,
   }))));
-  platform.requests.set(releasesUrl, response(utf8(JSON.stringify([release]))));
+  const existing = overrides.appendRelease && platform.requests.has(releasesUrl)
+    ? JSON.parse(Buffer.from(platform.requests.get(releasesUrl).bytes).toString("utf8")) : [];
+  platform.requests.set(releasesUrl, response(utf8(JSON.stringify([release, ...existing]))));
   platform.requests.set(manifestUrl, response(overrides.manifestDownloadBytes || manifestBytes, overrides.manifestFinalUrl));
   platform.requests.set(coreUrl, response(overrides.coreDownloadBytes || core, overrides.coreFinalUrl));
   return { manifest, manifestBytes, core, coreUrl, manifestUrl, release };
@@ -228,6 +233,44 @@ function test(name, body) { tests.push({ name, body }); }
     const second = api.installCandidate(platform, candidate(api, "0.2.0", "five"));
     assert.equal(second.metadata.version, "0.2.0");
     assert.equal(platform.readText(second.paths.counterData), '{"schema":1,"count":7}\n');
+  });
+
+  test("simultaneous remote V1/V2: choose V1 then rescue to V2 with unchanged Bootstrap", async () => {
+    let selection = 1;
+    const platform = fakePlatform({ installedAction: "rescue", selectTestCandidate: () => selection });
+    configureRemote(api, platform, { version: "0.1.0" });
+    configureRemote(api, platform, { version: "0.2.0", appendRelease: true });
+    const first = await api.main(platform);
+    assert.equal(first.status, "installed");
+    assert.equal(first.installed.metadata.version, "0.1.0");
+    platform.writeText(first.installed.paths.counterData, '{"schema":1,"count":2}\n');
+    selection = 0;
+    const second = await api.main(platform);
+    assert.equal(second.status, "installed");
+    assert.equal(second.installed.metadata.version, "0.2.0");
+    assert.equal(second.installed.paths.core, first.installed.paths.core);
+    assert.equal(platform.readText(second.installed.paths.counterData), '{"schema":1,"count":2}\n');
+    assert.equal(platform.runCount, 0);
+    assert.equal(platform.exists(second.installed.paths.journal), false);
+    assert.equal(platform.exists(second.installed.paths.backup), false);
+  });
+
+  test("candidate selection cancellation preserves installed Core", async () => {
+    const platform = fakePlatform({ selectTestCandidate: () => null });
+    const current = api.installCandidate(platform, candidate(api, "0.1.0"));
+    configureRemote(api, platform, { version: "0.1.0" });
+    const second = configureRemote(api, platform, { version: "0.2.0", appendRelease: true });
+    const result = await api.fetchAndInstall(platform, "test");
+    assert.equal(result.status, "cancelled");
+    assert.equal(api.inspectInstalled(platform, "test").metadata.sha256, current.metadata.sha256);
+    assert.equal(platform.requestLog.includes(second.coreUrl), false);
+  });
+
+  test("incompatible or mismatched candidate cannot be selected", async () => {
+    const platform = fakePlatform({ selectTestCandidate: () => 1 });
+    configureRemote(api, platform, { version: "0.1.0", manifest: { bootstrap: { min: "2.0.0", maxExclusive: "3.0.0" } } });
+    configureRemote(api, platform, { version: "0.2.0", appendRelease: true });
+    await assert.rejects(api.discoverCandidate(platform, "test"), (error) => error.code === "INVALID_SELECTION");
   });
 
   test("cancel before Core download makes no installation", async () => {

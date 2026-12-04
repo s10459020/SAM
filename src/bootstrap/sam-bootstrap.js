@@ -444,12 +444,12 @@ const SAMBootstrap = (() => {
     if (environment === "official") {
       ensure(payload && !Array.isArray(payload), "RELEASE_RESPONSE", "Official release response is invalid.");
       ensure(payload.draft === false && payload.prerelease === false, "RELEASE_POLICY", "Official Core must use a published stable release.");
-      return payload;
+      return [payload];
     }
     ensure(Array.isArray(payload), "RELEASE_RESPONSE", "Test release response is invalid.");
-    const release = payload.find((item) => item && item.draft === false && item.prerelease === true && /^sam-core-test-v/.test(item.tag_name || ""));
-    ensure(Boolean(release), "NO_ELIGIBLE_RELEASE", "No eligible SAM test Pre-release is available.");
-    return release;
+    const releases = payload.filter((item) => item && item.draft === false && item.prerelease === true && /^sam-core-test-v/.test(item.tag_name || ""));
+    ensure(releases.length > 0, "NO_ELIGIBLE_RELEASE", "No eligible SAM test Pre-release is available.");
+    return releases;
   }
 
   function findAsset(release, name) {
@@ -484,7 +484,26 @@ const SAMBootstrap = (() => {
       ensure(immutable && immutable.enabled === true, "IMMUTABILITY_REQUIRED", "Official releases require repository immutable releases to be enabled.");
     }
 
-    const release = selectRelease(await requestJson(platform, releaseListUrl(environment)), environment);
+    const releases = selectRelease(await requestJson(platform, releaseListUrl(environment)), environment);
+    const candidates = [];
+    let firstError = null;
+    for (const release of releases) {
+      try {
+        candidates.push(await inspectRelease(platform, environment, policy, repository, release));
+      } catch (error) {
+        if (!firstError) firstError = error;
+      }
+    }
+    if (!candidates.length) throw firstError || new SAMError("NO_ELIGIBLE_RELEASE", "No compatible Core candidate was found.");
+    if (environment === "official") return candidates[0];
+    candidates.sort((a, b) => compareVersions(b.manifest.version, a.manifest.version));
+    const chosen = await platform.selectTestCandidate(candidates);
+    if (chosen === null) return null;
+    ensure(Number.isInteger(chosen) && chosen >= 0 && chosen < candidates.length, "INVALID_SELECTION", "Selection is not an eligible candidate.");
+    return candidates[chosen];
+  }
+
+  async function inspectRelease(platform, environment, policy, repository, release) {
     ensure(Number.isInteger(release.id) && release.id > 0 && typeof release.tag_name === "string", "RELEASE_IDENTITY", "Release identity is incomplete.");
     if (policy.releaseMode === "stable") ensure(release.prerelease === false, "CHANNEL_POLICY", "Official channel cannot use a Pre-release.");
     if (policy.releaseMode === "prerelease") ensure(release.prerelease === true, "CHANNEL_POLICY", "Test channel requires a Pre-release.");
@@ -530,6 +549,7 @@ const SAMBootstrap = (() => {
   async function fetchAndInstall(platform, environment) {
     const current = inspectInstalled(platform, environment);
     const discovery = await discoverCandidate(platform, environment);
+    if (!discovery) return { status: "cancelled" };
     const approved = await platform.confirm("Install exact Core candidate?", confirmationText(discovery, current));
     if (!approved) return { status: "cancelled" };
 
@@ -646,6 +666,16 @@ const SAMBootstrap = (() => {
         alert.addCancelAction("Cancel");
         const index = await alert.presentAlert();
         return index === 0 ? "run" : index === 1 ? "rescue" : "cancel";
+      },
+      selectTestCandidate: async (candidates) => {
+        if (candidates.length === 1) return 0;
+        const alert = new Alert();
+        alert.title = "Choose Test Core";
+        alert.message = "Select one eligible remote candidate. Newest is first.";
+        for (const item of candidates) alert.addAction(`${item.manifest.version} · ${item.release.tag_name} · #${item.release.id}`);
+        alert.addCancelAction("Cancel");
+        const index = await alert.presentSheet();
+        return index >= 0 && index < candidates.length ? index : null;
       },
       confirm: async (title, message) => {
         const alert = new Alert();
