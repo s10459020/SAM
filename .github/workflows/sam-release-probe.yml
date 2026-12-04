@@ -1,0 +1,28 @@
+name: SAM isolated release probe
+on:
+  push:
+    branches: [dev/actions-release-probe]
+    paths: [.github/workflows/sam-release-probe.yml]
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Create isolated draft and verify synthetic attachment
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="actions-probe-${GITHUB_RUN_ID}"
+          printf 'SAM synthetic release capability probe\n' > probe.txt
+          sha256sum probe.txt
+          gh release create "$tag" probe.txt --draft --prerelease --target "$GITHUB_SHA" --title "SAM Actions capability probe" --notes "Synthetic text only; not a SAM Core release."
+          gh release view "$tag" --json isDraft,isPrerelease,assets,url
+          mkdir readback
+          gh release download "$tag" --pattern probe.txt --dir readback
+          cmp probe.txt readback/probe.txt
+          echo "PROBE PASS"
