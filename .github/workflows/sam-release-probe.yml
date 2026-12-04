@@ -1,42 +1,58 @@
-name: SAM native regression and draft cleanup
+name: SAM approved test publication
 on:
   push:
     branches: [dev/actions-release-probe]
     paths: [.github/workflows/sam-release-probe.yml]
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: sam-03-approved-publication
+  cancel-in-progress: false
 jobs:
-  regression:
+  publish:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: s10459020/SAM
     steps:
-      - name: Native regression at fixed public commit
+      - name: Verify all approved bytes before creating releases
         run: |
           set -euo pipefail
           git clone https://github.com/s10459020/SAM.git candidate
           cd candidate
           git checkout --detach 00241c411ec10bd8ca5da03ecc2184aa8ce827d9
-          python3 --version
-          node --version
-          python3 scripts/build_candidates.py --build-commit cef0817a483e1ea4640d93e703a8209a94c30bc5
-          git diff --exit-code
-          node tests/bootstrap.test.js
-          node tests/candidates.test.js
-          git diff --check
-  cleanup:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - name: Remove only verified synthetic draft
-        run: |
-          set -euo pipefail
-          gh api repos/s10459020/SAM/releases --paginate | jq -s 'add | map(select(.draft == true and .tag_name == "actions-probe-47382744316" and .name == "SAM Actions capability probe" and (.assets | length) == 1 and .assets[0].id == 833115050 and .assets[0].name == "probe.txt"))' > matches.json
-          test "$(jq length matches.json)" = 1
-          id=$(jq -r '.[0].id' matches.json)
-          gh api -X DELETE "repos/s10459020/SAM/releases/$id"
-          echo "Deleted verified synthetic draft $id"
+          test "$(gh api repos/s10459020/SAM --jq '.id')" = 1483096369
+          sha256sum -c <<'HASHES'
+          3e0a0c6371d537ffe99dc1c6f29cd1e7c6bd57bc43fc834e506a3f74acbf515a  artifacts/sam-03/test-v1/sam-core-test.js
+          9632b1f9a7ba09ec74b9c162b0acaaa1270f85bc8c2ccaf01ab4bd1a7cc8bd26  artifacts/sam-03/test-v1/sam-core-test.manifest.json
+          f1022c00f2db40502777a3bc6b9c762063b611f78a85b5e931be95b141af04ee  artifacts/sam-03/test-v2/sam-core-test.js
+          c03fcb6bf91976af7141f662c950300528400ed0fa2d06ccaa7e04fed0635a79  artifacts/sam-03/test-v2/sam-core-test.manifest.json
+          HASHES
+          for n in 1 2; do
+            tag="sam-core-test-v0.$n.0"
+            dir="artifacts/sam-03/test-v$n"
+            test "$(wc -c < "$dir/sam-core-test.js")" = 6123
+            test "$(wc -c < "$dir/sam-core-test.manifest.json")" = 454
+            test "$(jq -r .releaseTag "$dir/sam-core-test.manifest.json")" = "$tag"
+            test -z "$(git ls-remote --tags origin "refs/tags/$tag")"
+            gh api repos/s10459020/SAM/releases --paginate | jq -s -e --arg tag "$tag" 'add | all(.tag_name != $tag)' >/dev/null
+          done
+          for n in 1 2; do
+            tag="sam-core-test-v0.$n.0"
+            dir="artifacts/sam-03/test-v$n"
+            gh release create "$tag" "$dir/sam-core-test.js" "$dir/sam-core-test.manifest.json" --target 00241c411ec10bd8ca5da03ecc2184aa8ce827d9 --draft --prerelease --latest=false --title "SAM isolated Test 0.$n.0" --notes "Approved synthetic SAM-03 test only. Not an official stable release. Source 00241c411ec10bd8ca5da03ecc2184aa8ce827d9. No license granted by publication."
+            gh release edit "$tag" --draft=false --prerelease --latest=false
+            test "$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)" = 00241c411ec10bd8ca5da03ecc2184aa8ce827d9
+            curl --fail --silent --show-error --retry 3 "https://api.github.com/repos/s10459020/SAM/releases/tags/$tag" > release.json
+            jq -e --arg tag "$tag" '.draft == false and .prerelease == true and .tag_name == $tag and (.assets | length) == 2' release.json >/dev/null
+            jq '{id,tag_name,draft,prerelease,html_url,assets:[.assets[]|{id,name,size,digest,browser_download_url}]}' release.json
+            for file in sam-core-test.js sam-core-test.manifest.json; do
+              url=$(jq -er --arg file "$file" '.assets[]|select(.name==$file)|.browser_download_url' release.json)
+              test "$url" = "https://github.com/s10459020/SAM/releases/download/$tag/$file"
+              curl --fail --silent --show-error --location --retry 3 "$url" -o readback
+              cmp "$dir/$file" readback
+              sha256sum readback
+            done
+          done
+          echo "PUBLIC READBACK PASS"
