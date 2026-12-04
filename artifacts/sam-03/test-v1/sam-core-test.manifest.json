@@ -9,17 +9,10 @@
     "maxExclusive": "2.0.0"
   },
   "releaseTag": "sam-core-test-v0.1.0",
-  "buildCommit": "eeea991bf9520728050285616c9dd7b3f7ec316d",
+  "buildCommit": "45f0f4e15d80eec8e388a9c5fdf0ed61f2257ca3",
   "asset": {
     "name": "sam-core-test.js",
-    "bytes": 3904,
-    "sha256": "99a3d156e1b83c3c8a04b277a85f00d5b6a65b2f19e8630bdab825986fa112b5"
-  },
-  "publication": {
-    "releaseKind": "prerelease",
-    "repositoryId": 1483096369,
-    "thirdPartyCode": false,
-    "binaryAssets": false,
-    "licenseApproval": "required-before-publication"
+    "bytes": 3843,
+    "sha256": "7e534cbaaad29baa9135314b9e6fbc462e157ca750d159151c739e51b3604bec"
   }
 }
