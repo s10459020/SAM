@@ -1,0 +1,27 @@
+name: SAM-14 regression
+on:
+  push:
+    branches: [develop]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify candidates
+        run: |
+          set -euo pipefail
+          python3 --version
+          node --version
+          sha256sum src/bootstrap/sam-bootstrap.js
+          python3 scripts/build_sam14.py
+          for v in 0.3.0 0.4.0; do node --check artifacts/sam-14/$v/sam-core-test.js; done
+          node tests/bootstrap.test.js
+          node tests/sam14.test.js
+          git diff --exit-code -- src/bootstrap
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sam14-candidates
+          path: artifacts/sam-14/
+          if-no-files-found: error
