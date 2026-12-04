@@ -1,28 +1,42 @@
-name: SAM isolated release probe
+name: SAM native regression and draft cleanup
 on:
   push:
     branches: [dev/actions-release-probe]
     paths: [.github/workflows/sam-release-probe.yml]
 permissions:
-  contents: write
+  contents: read
 jobs:
-  probe:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Native regression at fixed public commit
+        run: |
+          set -euo pipefail
+          git clone https://github.com/s10459020/SAM.git candidate
+          cd candidate
+          git checkout --detach 00241c411ec10bd8ca5da03ecc2184aa8ce827d9
+          python3 --version
+          node --version
+          python3 scripts/build_candidates.py --build-commit cef0817a483e1ea4640d93e703a8209a94c30bc5
+          git diff --exit-code
+          node tests/bootstrap.test.js
+          node tests/candidates.test.js
+          git diff --check
+  cleanup:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Create isolated draft and verify synthetic attachment
-        shell: bash
+      - name: Remove only verified synthetic draft
         run: |
           set -euo pipefail
-          tag="actions-probe-${GITHUB_RUN_ID}"
-          printf 'SAM synthetic release capability probe\n' > probe.txt
-          sha256sum probe.txt
-          gh release create "$tag" probe.txt --draft --prerelease --target "$GITHUB_SHA" --title "SAM Actions capability probe" --notes "Synthetic text only; not a SAM Core release."
-          gh release view "$tag" --json isDraft,isPrerelease,assets,url
-          mkdir readback
-          gh release download "$tag" --pattern probe.txt --dir readback
-          cmp probe.txt readback/probe.txt
-          echo "PROBE PASS"
+          gh api repos/s10459020/SAM/releases --paginate | jq -s 'add | map(select(.draft == true and .tag_name == "actions-probe-47382744316" and .name == "SAM Actions capability probe" and (.assets | length) == 1 and .assets[0].id == 833115050 and .assets[0].name == "probe.txt"))' > matches.json
+          test "$(jq length matches.json)" = 1
+          id=$(jq -r '.[0].id' matches.json)
+          gh api -X DELETE "repos/s10459020/SAM/releases/$id"
+          echo "Deleted verified synthetic draft $id"
