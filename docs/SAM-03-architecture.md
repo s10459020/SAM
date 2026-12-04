@@ -2,7 +2,7 @@
 
 ## Scope
 
-SAM-03 provides one manually imported Bootstrap, one effective Core per environment, a manual rescue path that does not first execute Core, two synthetic test candidates, and a local regression model. It does not provide Bootstrap self-update, historical version selection, background update checks, a backend, credentials, real data, or MoneyWidget integration.
+SAM-03 provides one manually imported Bootstrap, one effective Core per environment, a manual rescue path that does not first execute Core, two synthetic test candidates, and a local regression model. It does not provide Bootstrap self-update, full historical version management, background update checks, a backend, credentials, real data, or MoneyWidget integration.
 
 ## Fixed local layout
 
@@ -38,7 +38,7 @@ The Bootstrap pins all of the following:
 
 - GitHub Repository ID `1483096369` and full name `s10459020/SAM`.
 - HTTPS GitHub API endpoints only.
-- Official channel: published stable Release, fixed `sam-core-official.js` and manifest names, and GitHub immutable releases enabled.
+- Official channel: published stable Release, fixed `sam-core-official.js` and manifest names, and the selected public Release itself must be immutable, published and bound to a stable vX.Y.Z manifest; no repository-admin endpoint is used. Installed valid Official versions cannot downgrade or change identity at the same version.
 - Test channel: published Pre-release with `sam-core-test-v` tag prefix and fixed `sam-core-test.js` and manifest names.
 - Release asset API URL derived from the pinned Repository and numeric Asset ID.
 - Manifest schema, Bootstrap compatibility range, data schema, exact bytes, and SHA-256.
@@ -75,7 +75,7 @@ On reentry, Bootstrap processes the journal before loading Core. It completes a 
 
 - `PHONE: NOT_RUN`. Desktop tests use actual Bootstrap JavaScript with injected filesystem, HTTP, and UI adapters; they do not prove Scriptable/iOS behavior.
 - No real Release ID, Asset ID, redirect chain, asset download, immutable-release readback, or public credential-free request exists in this round.
-- The Repository is currently Private, so credential-free Scriptable discovery correctly stops with `PRIVATE_SOURCE`.
+- The repository is public and its identity was independently read back; real credential-free Scriptable release/asset retrieval still requires phone evidence.
 - JavaScript compilation checks syntax only. Actual `importModule` and native API behavior require SAM-04 phone evidence.
 - The embedded SHA-256 implementation passes desktop known-vector and transaction tests but has not run in Scriptable.
 - No independent publisher signature or attestation verification is implemented.

@@ -2,8 +2,8 @@
   "buildCommit": "aecb10a704cd254878e6edc0b9d8c920b07da82e",
   "bootstrap": {
     "path": "src/bootstrap/sam-bootstrap.js",
-    "bytes": 34538,
-    "sha256": "9802434505cf18610a17b9be677afe4dae31ba57e530dcfb539c45872304d67f"
+    "bytes": 36042,
+    "sha256": "83c33988d90f7f12bb57764c0dc1c9aa02ef4dca7bd1c486437bd05d898b734b"
   },
   "candidates": [
     {

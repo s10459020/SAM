@@ -4,7 +4,7 @@ These rules apply to the entire repository.
 
 ## Roles and authority
 
-- ChatGPT is responsible for research, planning, engineering instructions, and acceptance of results. Codex is responsible for engineering implementation and testing.
+- ChatGPT is responsible for research, planning and acceptance; ChatGPT or Codex may be the designated engineering executor. Assign one executor per delivery; do not concurrently modify it. Self-review is not independent review. SAM-03 has been transferred to ChatGPT; preserve the previous Codex branch and follow the latest effective Issue instruction.
 - Formal work is governed by a valid Task definition supplied by ChatGPT and its explicitly approved scope.
 - Raise a clarification when a material design deviation is required or authorization is insufficient. Do not expand scope independently.
 - A Commit, Pull Request, or Issue state does not replace formal Task acceptance.

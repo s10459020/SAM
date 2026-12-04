@@ -130,7 +130,9 @@ const SAMBootstrap = (() => {
   function parseVersion(value) {
     const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$/.exec(value || "");
     if (!match) throw new SAMError("INVALID_VERSION", `Invalid semantic version: ${value}`);
-    return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]), pre: match[4] || "" };
+    const parts = match.slice(1, 4).map(Number);
+    ensure(parts.every(Number.isSafeInteger), "INVALID_VERSION", "Version component exceeds safe integer range.");
+    return { major: parts[0], minor: parts[1], patch: parts[2], pre: match[4] || "" };
   }
 
   function compareVersions(left, right) {
@@ -485,11 +487,6 @@ const SAMBootstrap = (() => {
     ensure(repository.id === CONFIG.repositoryId && repository.full_name === CONFIG.repositoryFullName, "REPOSITORY_IDENTITY", "Repository identity did not match the pinned policy.");
     ensure(repository.private === false, "PRIVATE_SOURCE", "The controlled source is not public; credential-free Scriptable discovery is unavailable.");
 
-    if (environment === "official") {
-      const immutable = await requestJson(platform, `${CONFIG.apiBase}/repos/${CONFIG.repositoryFullName}/immutable-releases`);
-      ensure(immutable && immutable.enabled === true, "IMMUTABILITY_REQUIRED", "Official releases require repository immutable releases to be enabled.");
-    }
-
     const releases = selectRelease(await requestJson(platform, releaseListUrl(environment)), environment);
     const candidates = [];
     let firstError = null;
@@ -511,7 +508,12 @@ const SAMBootstrap = (() => {
 
   async function inspectRelease(platform, environment, policy, repository, release) {
     ensure(Number.isInteger(release.id) && release.id > 0 && typeof release.tag_name === "string", "RELEASE_IDENTITY", "Release identity is incomplete.");
-    if (policy.releaseMode === "stable") ensure(release.prerelease === false, "CHANNEL_POLICY", "Official channel cannot use a Pre-release.");
+    if (policy.releaseMode === "stable") {
+      ensure(release.prerelease === false && release.draft === false, "CHANNEL_POLICY", "Official channel requires a published stable Release.");
+      ensure(release.immutable === true, "IMMUTABILITY_REQUIRED", "The selected Official Release must itself be immutable.");
+      ensure(typeof release.published_at === "string" && Number.isFinite(Date.parse(release.published_at)), "RELEASE_PUBLICATION", "Official Release has no valid publication time.");
+      ensure(/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(release.tag_name), "RELEASE_TAG", "Official tag must be vX.Y.Z.");
+    }
     if (policy.releaseMode === "prerelease") ensure(release.prerelease === true, "CHANNEL_POLICY", "Test channel requires a Pre-release.");
 
     const manifestAsset = findAsset(release, policy.manifestName);
@@ -525,6 +527,9 @@ const SAMBootstrap = (() => {
     }
     validateManifest(manifest, environment);
     ensure(manifest.releaseTag === release.tag_name, "RELEASE_TAG_MISMATCH", "Manifest tag does not match the selected release.");
+    if (environment === "official") {
+      ensure(release.tag_name === `v${manifest.version}` && !parseVersion(manifest.version).pre, "RELEASE_VERSION_MISMATCH", "Official tag and stable manifest version must agree.");
+    }
 
     const asset = findAsset(release, policy.assetName);
     ensure(asset.size === manifest.asset.bytes, "ASSET_SIZE_MISMATCH", "Manifest and GitHub asset sizes differ.");
@@ -556,6 +561,19 @@ const SAMBootstrap = (() => {
     const current = inspectInstalled(platform, environment);
     const discovery = await discoverCandidate(platform, environment);
     if (!discovery) return { status: "cancelled" };
+    if (environment === "official" && current.status === "valid") {
+      const m = current.metadata;
+      const order = compareVersions(discovery.manifest.version, m.version);
+      ensure(order >= 0, "OFFICIAL_DOWNGRADE", "Official downgrade is not allowed.");
+      if (order === 0) {
+        ensure(m.repositoryId === CONFIG.repositoryId && m.releaseId === discovery.release.id &&
+          m.releaseTag === discovery.release.tag_name && m.assetId === discovery.asset.id &&
+          m.assetName === discovery.asset.name && m.bytes === discovery.manifest.asset.bytes &&
+          m.sha256 === discovery.manifest.asset.sha256,
+          "OFFICIAL_VERSION_CONFLICT", "Same Official version has a different identity or digest.");
+        return { status: "unchanged", installed: current, discovery };
+      }
+    }
     const approved = await platform.confirm("Install exact Core candidate?", confirmationText(discovery, current));
     if (!approved) return { status: "cancelled" };
 
@@ -607,6 +625,9 @@ const SAMBootstrap = (() => {
 
     try {
       const result = await fetchAndInstall(platform, environment);
+      if (result.status === "unchanged") {
+        await platform.notify("Core unchanged", "The exact latest Official Core is already installed.");
+      }
       if (result.status === "installed") {
         await platform.notify("Core installed", `Installed ${result.installed.metadata.version}. Run Bootstrap again to execute the confirmed Core.`);
       }

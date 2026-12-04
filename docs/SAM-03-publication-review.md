@@ -11,11 +11,11 @@
 
 ## Rights review
 
-The implementation and candidates are original project code generated for this Repository. No third-party source or binary asset is intentionally included. Documentation links are references, not vendored content. A repository license and the owner's authorization for public source/artifact publication have not been established.
+The implementation and candidates are original project code generated for this Repository. No third-party source or binary asset is intentionally included. Documentation links are references, not vendored content. The owner has authorized scoped public engineering-source inspection and branch delivery; no open-source license or precise Release publication has been authorized.
 
 ## Publication blockers and next approval
 
-Do not push source, tags, artifacts, or create a Release under SAM-03. A separate publication delivery must approve:
+Authorized source-only engineering branch updates are permitted. Do not create tags or Releases until separate precise publication authorization. A separate publication delivery must approve:
 
 1. Exact public source paths and Commit.
 2. Repository visibility and credential-free access implications.

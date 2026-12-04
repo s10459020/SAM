@@ -430,6 +430,56 @@ function test(name, body) { tests.push({ name, body }); }
     assert.equal(platform.readText(installed.paths.journal + ".next"), "interrupted journal replacement");
   });
 
+  function configureOfficial(platform, version = "0.1.0", releaseOverrides = {}, manifestOverrides = {}) {
+    const core = utf8("module.exports = {run: async () => 1};\n");
+    const coreHash = api.sha256Hex(core);
+    const manifest = {schema: "sam-core-release/v1", channel: "official", version, dataSchema: 1, entry: "module.exports.run", bootstrap: {min: "1.0.0", maxExclusive: "2.0.0"}, releaseTag: "v"+version, buildCommit: "a".repeat(40), asset: {name: "sam-core-official.js", bytes: core.length, sha256: coreHash}, ...manifestOverrides};
+    const mb = utf8(JSON.stringify(manifest)+"\n");
+    const base = "https://api.github.com/repos/s10459020/SAM/releases";
+    const manifestUrl = base+"/assets/901", coreUrl = base+"/assets/902";
+    const release = {id: 900, tag_name: "v"+version, draft: false, prerelease: false, immutable: true, published_at: "2026-12-05T00:00:00Z", assets: [{id:901,name:"sam-core-official.manifest.json",state:"uploaded",url:manifestUrl,size:mb.length,digest:"sha256:"+api.sha256Hex(mb)},{id:902,name:"sam-core-official.js",state:"uploaded",url:coreUrl,size:core.length,digest:"sha256:"+coreHash}], ...releaseOverrides};
+    platform.requests.set("https://api.github.com/repositories/1483096369",response(utf8(JSON.stringify({id:1483096369,full_name:"s10459020/SAM",private:false}))));
+    platform.requests.set(base+"/latest",response(utf8(JSON.stringify(release))));
+    platform.requests.set(manifestUrl,response(mb));
+    platform.requests.set(coreUrl,response(core));
+    return {coreUrl,release};
+  }
+  test("Official public stable immutable release needs no admin request", async () => {
+    const platform = fakePlatform({environment:"official"});
+    configureOfficial(platform);
+    const d = await api.discoverCandidate(platform,"official");
+    assert.equal(d.manifest.version,"0.1.0");
+    assert.equal(platform.requestLog.some(u=>u.includes("immutable-releases")),false);
+  });
+  test("Official rejects mutable and unpublished releases and inconsistent version", async () => {
+    for (const [overrides,manifest,code] of [
+      [{immutable:false},{},"IMMUTABILITY_REQUIRED"],
+      [{published_at:null},{},"RELEASE_PUBLICATION"],
+      [{tag_name:"v0.2.0"},{releaseTag:"v0.2.0"},"RELEASE_VERSION_MISMATCH"],
+      [{tag_name:"v0.1.0-beta"},{releaseTag:"v0.1.0-beta"},"RELEASE_TAG"]
+    ]) {
+      const p=fakePlatform({environment:"official"});
+      configureOfficial(p,"0.1.0",overrides,manifest);
+      await assert.rejects(api.discoverCandidate(p,"official"),e=>e.code===code);
+    }
+  });
+  test("Official exact version no-op; same version changed identity and downgrade reject", async () => {
+    const p=fakePlatform({environment:"official"});
+    const first=configureOfficial(p,"0.2.0");
+    assert.equal((await api.fetchAndInstall(p,"official")).status,"installed");
+    p.requestLog.length=0;
+    assert.equal((await api.fetchAndInstall(p,"official")).status,"unchanged");
+    assert.equal(p.requestLog.includes(first.coreUrl),false);
+    configureOfficial(p,"0.2.0",{id:999});
+    await assert.rejects(api.fetchAndInstall(p,"official"),e=>e.code==="OFFICIAL_VERSION_CONFLICT");
+    configureOfficial(p,"0.1.0");
+    await assert.rejects(api.fetchAndInstall(p,"official"),e=>e.code==="OFFICIAL_DOWNGRADE");
+    assert.equal(api.inspectInstalled(p,"official").metadata.version,"0.2.0");
+  });
+  test("Unsafe numeric version component rejects", () => {
+    assert.throws(()=>api.compareVersions("9007199254740993.0.0","1.0.0"),e=>e.code==="INVALID_VERSION");
+  });
+
   let passed = 0;
   for (const item of tests) {
     try {
