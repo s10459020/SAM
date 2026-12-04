@@ -807,9 +807,27 @@ async function manageUpdate(platform, mode) {
   if (current.status !== "valid") throw new Error("Use Bootstrap rescue.");
   const p = current.paths;
   if ([p.journal,p.stage,p.backup,p.backupMetadata,p.journal+".next",p.metadata+".next"].some(x=>platform.exists(x))) throw new Error("Pending transaction; reenter Bootstrap.");
-  const chosen = await SAMUpdate.discoverCandidate(platform, env);
+  if (!["update","select","reinstall"].includes(mode)) throw new Error("Unknown update operation.");
+  const m = current.metadata;
+  const identityMatches = item => m.repositoryId===SAMUpdate.CONFIG.repositoryId &&
+    m.releaseId===item.release.id && m.releaseTag===item.release.tag_name &&
+    m.assetId===item.asset.id && m.assetName===item.asset.name &&
+    m.bytes===item.manifest.asset.bytes && m.sha256===item.manifest.asset.sha256;
+  // Discovery is the pinned Bootstrap protocol; only the choice policy differs.
+  const policyPlatform = {...platform, selectTestCandidate: async candidates => {
+    const currentMatches = candidates.filter(x=>SAMUpdate.compareVersions(x.manifest.version,m.version)===0);
+    if(currentMatches.some(x=>!identityMatches(x))) throw new Error("Same-version asset conflict.");
+    if(mode==="reinstall"){
+      const exact = candidates.findIndex(identityMatches);
+      if(exact<0) throw new Error("Exact current asset is unavailable.");
+      return exact;
+    }
+    if(mode==="update") return 0;
+    return platform.selectTestCandidate(candidates);
+  }};
+  const chosen = await SAMUpdate.discoverCandidate(policyPlatform, env);
   if (!chosen) return {status:"cancelled"};
-  const m = current.metadata, a = chosen.asset, v = chosen.manifest;
+  const a = chosen.asset, v = chosen.manifest;
   const order = SAMUpdate.compareVersions(v.version,m.version);
   const exact = m.repositoryId===SAMUpdate.CONFIG.repositoryId && m.releaseId===chosen.release.id && m.releaseTag===chosen.release.tag_name && m.assetId===a.id && m.assetName===a.name && m.bytes===v.asset.bytes && m.sha256===v.asset.sha256;
   if (order===0 && !exact) throw new Error("Same-version asset conflict.");
@@ -910,7 +928,7 @@ module.exports = Object.freeze({
     const journalPath = fileManager.joinPath(expectedRoot, "transaction.json");
     const menu = new Alert();
     menu.title = `SAM ${SAM_CORE_INFO.label}`;
-    menu.message = "Synthetic Test environment only.";
+    menu.message = "Synthetic Test environment only. Check update selects the newest eligible candidate; explicit selection allows compatible downgrade. Reinstall downloads the exact current asset.";
     menu.addAction("Run counter");
     menu.addAction("Show Test status");
     menu.addAction("Make Test Core missing");
