@@ -1,102 +1,50 @@
-name: SAM-14 approved publication
+name: SAM-14 read-only remote contract audit
 on:
   push:
     branches: [develop]
     paths: [.github/workflows/sam14-publication.yml]
 permissions:
-  contents: write
-concurrency:
-  group: sam14-approved-publication
-  cancel-in-progress: false
+  contents: read
 jobs:
-  publish:
+  audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: s10459020/SAM
-      TARGET: f40d630940afc720f795bee183dddfc49019563e
+    timeout-minutes: 5
     steps:
-      - name: Rebuild and validate exact approved assets
+      - name: Verify unchanged Bootstrap discovers exact published candidates
         run: |
           set -euo pipefail
           git clone https://github.com/s10459020/SAM.git candidate
           cd candidate
-          git checkout --detach "$TARGET"
-          test "$(git rev-parse HEAD)" = "$TARGET"
-          test "$(gh api repos/s10459020/SAM --jq '.id')" = 1483096369
+          git checkout --detach f40d630940afc720f795bee183dddfc49019563e
           python3 scripts/build_sam14.py
-          sha256sum -c <<'HASHES'
-          046737f9e5398bcaa0bdf9fbb2ba1a4ee58243c8ecd8c0b328c78e3a673a2e94  src/bootstrap/sam-bootstrap.js
-          f16f76f64b4c0b99bb061c690323cf85f48692e0dae76f0d3548ced7894ef225  artifacts/sam-14/0.3.0/sam-core-test.js
-          ee1cb63eec2b0e5aa931c96550651c7756df68a9025ca960f20431b0519539a7  artifacts/sam-14/0.3.0/sam-core-test.manifest.json
-          16f0674e4188a3d2db61fc83709cd5ee229b88b74c63152435bd6462c678fe3c  artifacts/sam-14/0.4.0/sam-core-test.js
-          3d301711bfc450fbc47f3d688616bb2c7919b160845b944da10e77782f5d835a  artifacts/sam-14/0.4.0/sam-core-test.manifest.json
-          HASHES
-          git ls-remote origin refs/heads/main > "$RUNNER_TEMP/main.before"
-          for v in 0.3.0 0.4.0; do
-            tag="sam-core-test-v$v"
-            dir="artifacts/sam-14/$v"
-            test "$(wc -c < "$dir/sam-core-test.js")" = 49268
-            test "$(wc -c < "$dir/sam-core-test.manifest.json")" = 455
-            jq -e --arg tag "$tag" --arg v "$v" --arg target "$TARGET" '.releaseTag == $tag and .version == $v and .buildCommit == $target and .channel == "test" and .dataSchema == 1' "$dir/sam-core-test.manifest.json"
-            test -z "$(git ls-remote --tags origin "refs/tags/$tag")"
-          done
-          echo 'PREFLIGHT PASS'
-      - name: Recover and validate the two already-created approved drafts
-        run: |
-          set -euo pipefail
-          cd candidate
-          for v in 0.3.0 0.4.0; do
-            tag="sam-core-test-v$v"
-            dir="artifacts/sam-14/$v"
-            found=false
-            for attempt in 1 2 3 4 5 6; do
-              gh api repos/s10459020/SAM/releases --paginate > release-list.json
-              if jq -s -e --arg tag "$tag" 'add | map(select(.tag_name == $tag)) | if length == 1 then .[0] else empty end' release-list.json > draft.json && test -s draft.json; then
-                found=true
-                break
-              fi
-              sleep 2
-            done
-            test "$found" = true
-            jq -e --arg tag "$tag" --arg target "$TARGET" --arg v "$v" '.draft == true and .prerelease == true and .tag_name == $tag and .target_commitish == $target and .name == ("SAM isolated Test "+$v) and .body == ("Approved synthetic SAM-14 test only. Not an official stable release. Source "+$target+". No license granted by publication.") and (.assets|length)==2' draft.json
-            jq '{id,tag_name,target_commitish,draft,prerelease,assets:[.assets[]|{id,name,size,digest}]}' draft.json
-            cp draft.json "$RUNNER_TEMP/draft-$v.json"
-            for file in sam-core-test.js sam-core-test.manifest.json; do
-              id=$(jq -er --arg file "$file" '.assets[]|select(.name==$file)|.id' draft.json)
-              gh api -H 'Accept: application/octet-stream' "repos/s10459020/SAM/releases/assets/$id" > readback
-              cmp "$dir/$file" readback
-            done
-            echo "DRAFT VERIFIED $tag"
-          done
-      - name: Publish and anonymously verify both exact test releases
-        run: |
-          set -euo pipefail
-          cd candidate
-          for v in 0.3.0 0.4.0; do
-            tag="sam-core-test-v$v"
-            dir="artifacts/sam-14/$v"
-            rid=$(jq -er .id "$RUNNER_TEMP/draft-$v.json")
-            gh api -X PATCH "repos/s10459020/SAM/releases/$rid" -F draft=false -F prerelease=true -f make_latest=false --jq '{id,tag_name,draft,prerelease}'
-            test "$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)" = "$TARGET"
-            curl --fail --silent --show-error --retry 3 "https://api.github.com/repos/s10459020/SAM/releases/tags/$tag" > release.json
-            jq -e --arg tag "$tag" '.draft == false and .prerelease == true and .tag_name == $tag and (.assets|length)==2' release.json
-            jq '{id,tag_name,draft,prerelease,html_url,assets:[.assets[]|{id,name,size,digest,browser_download_url}]}' release.json
-            for file in sam-core-test.js sam-core-test.manifest.json; do
-              url=$(jq -er --arg file "$file" '.assets[]|select(.name==$file)|.browser_download_url' release.json)
-              id=$(jq -er --arg file "$file" '.assets[]|select(.name==$file)|.id' release.json)
-              digest=$(sha256sum "$dir/$file" | cut -d' ' -f1)
-              size=$(wc -c < "$dir/$file")
-              jq -e --arg file "$file" --arg digest "sha256:$digest" --argjson size "$size" '.assets[]|select(.name==$file)|.size==$size and .digest==$digest' release.json
-              test "$url" = "https://github.com/s10459020/SAM/releases/download/$tag/$file"
-              curl --fail --silent --show-error --location --retry 3 "$url" -o readback
-              cmp "$dir/$file" readback
-              curl --fail --silent --show-error --location --retry 3 -H 'Accept: application/octet-stream' -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/s10459020/SAM/releases/assets/$id" -o readback-api
-              cmp "$dir/$file" readback-api
-              echo "ANONYMOUS PASS $tag $file $id $size $digest"
-            done
-          done
-          git ls-remote origin refs/heads/main > "$RUNNER_TEMP/main.after"
-          cmp "$RUNNER_TEMP/main.before" "$RUNNER_TEMP/main.after"
-          echo 'PUBLIC READBACK PASS'
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          import crypto from 'node:crypto';
+          const src=fs.readFileSync('src/bootstrap/sam-bootstrap.js');
+          assert.equal(crypto.createHash('sha256').update(src).digest('hex'),'046737f9e5398bcaa0bdf9fbb2ba1a4ee58243c8ecd8c0b328c78e3a673a2e94');
+          const {default:B}=await import('data:text/javascript;base64,'+Buffer.from(src+'\nexport default SAMBootstrap;').toString('base64'));
+          const ids={'0.3.0':[469837563,834433379,834433378],'0.4.0':[469837578,834433529,834433527]};
+          async function request(url,headers) {
+            for(let i=0;i<6;i++){
+              assert(B.isAllowedResponseUrl(url));
+              const res=await fetch(url,{headers:{'User-Agent':'SAM-Bootstrap',...headers},redirect:'manual',signal:AbortSignal.timeout(30000)});
+              if([301,302,303,307,308].includes(res.status)){url=new URL(res.headers.get('location'),url).href;continue;}
+              return {statusCode:res.status,finalUrl:url,bytes:Array.from(new Uint8Array(await res.arrayBuffer()))};
+            }
+            throw Error('redirect limit');
+          }
+          for(const v of Object.keys(ids)){
+            const c=await B.discoverCandidate({request,decodeUtf8:b=>Buffer.from(b).toString('utf8'),selectTestCandidate:async cs=>{const i=cs.findIndex(x=>x.manifest.version===v);assert(i>=0);return i;}},'test');
+            const [rid,aid,mid]=ids[v];
+            assert.deepEqual([c.release.id,c.asset.id,c.manifestAsset.id],[rid,aid,mid]);
+            const d=await request(c.asset.url,{Accept:'application/octet-stream','X-GitHub-Api-Version':B.CONFIG.apiVersion});
+            assert.equal(d.statusCode,200);assert(B.isAllowedResponseUrl(d.finalUrl));
+            assert.equal(B.sha256Hex(d.bytes),c.manifest.asset.sha256);
+            assert.deepEqual(Buffer.from(d.bytes),fs.readFileSync('artifacts/sam-14/'+v+'/sam-core-test.js'));
+            console.log('Actual Bootstrap discovery and asset-ID API readback PASS',v,rid,aid,mid);
+          }
+          const official=await request('https://api.github.com/repos/s10459020/SAM/releases/latest',{Accept:'application/vnd.github+json','X-GitHub-Api-Version':B.CONFIG.apiVersion});
+          assert.equal(official.statusCode,404);
+          console.log('API CONTRACT PASS; no latest stable release');
+          JS
