@@ -17,12 +17,16 @@ const fileManager = {
   writeString: (target, value) => files.set(target, value),
   copy: (source, destination) => files.set(destination, files.get(source)),
   move: (source, destination) => { files.set(destination, files.get(source)); files.delete(source); },
-  remove: (target) => files.delete(target),
+  remove: (target) => { for (const key of Array.from(files.keys())) if (key === target || key.startsWith(target+"/")) files.delete(key); },
 };
 
+const choices=[];
 class FakeAlert {
   addAction() {}
-  async presentAlert() { return 0; }
+  addDestructiveAction() {}
+  addCancelAction() {}
+  async presentSheet() { return choices.length?choices.shift():0; }
+  async presentAlert() { return choices.length?choices.shift():0; }
 }
 
 function loadCandidate(directory) {
@@ -76,7 +80,23 @@ function loadCandidate(directory) {
   assert.equal(files.has(`${counter}.next`), false);
   assert.equal(files.has(`${counter}.recovery`), false);
   console.log("PASS interrupted synthetic data write resumes staged data safely");
-  console.log("RESULT 5/5 passed");
+  const root=context.environmentRoot, corePath=root+"/core.js", metadataPath=root+"/current.json", official="/documents/SAM/official/core.js";
+  files.set(corePath,"valid core");files.set(metadataPath,"metadata");files.set(official,"untouched");
+  const before=files.get(counter);
+  choices.push(1,0);assert.deepEqual(await v2.core.run(context),{status:"diagnostics"});
+  assert.equal(files.get(counter),before);
+  choices.push(2,-1);assert.deepEqual(await v2.core.run(context),{status:"cancelled"});
+  assert.equal(files.get(corePath),"valid core");
+  choices.push(2,0);assert.deepEqual(await v2.core.run(context),{status:"fault-injected",action:2});
+  assert.equal(files.has(corePath),false);assert.equal(files.get(counter),before);assert.equal(files.get(metadataPath),"metadata");
+  console.log("PASS missing Core injection and cancellation preserve data");
+  files.set(corePath,"valid core");choices.push(3,0);assert.deepEqual(await v2.core.run(context),{status:"fault-injected",action:3});
+  assert.equal(files.get(corePath).includes("deliberate corruption"),true);assert.equal(files.get(counter),before);assert.equal(files.get(official),"untouched");
+  console.log("PASS corruption injection preserves metadata, data and Official");
+  files.set(root,"directory");choices.push(4,0);assert.deepEqual(await v2.core.run(context),{status:"fault-injected",action:4});
+  assert.equal(files.has(counter),false);assert.equal(files.has(corePath),false);assert.equal(files.get(official),"untouched");
+  console.log("PASS explicit isolated cleanup does not touch Official");
+  console.log("RESULT 8/8 passed");
 })().catch((error) => {
   console.error(error.stack || error);
   process.exitCode = 1;
