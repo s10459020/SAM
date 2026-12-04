@@ -292,6 +292,8 @@ const SAMBootstrap = (() => {
     removeIfExists(platform, paths.stage);
     removeIfExists(platform, paths.backup);
     removeIfExists(platform, paths.backupMetadata);
+    removeIfExists(platform, `${paths.metadata}.next`);
+    removeIfExists(platform, `${paths.journal}.next`);
     removeIfExists(platform, paths.journal);
   }
 
@@ -314,9 +316,16 @@ const SAMBootstrap = (() => {
       writeJsonAtomic(platform, paths.metadata, journal.candidateMetadata);
       const installed = inspectInstalled(platform, environment);
       ensure(installed.status === "valid", "RECOVERY_CONFIRMATION", "Promoted Core could not be confirmed during recovery.");
-      cleanupTransaction(platform, paths);
-      return { status: "completed", installed };
+      // Bytes and syntax are verified, but actual module load is not yet confirmed.
+      return { status: "pending-load", installed };
     } catch (currentError) {
+      const existing = inspectInstalled(platform, environment);
+      if (journal.previous && existing.status === "valid" &&
+          existing.metadata.sha256 === journal.previous.sha256 &&
+          existing.metadata.version === journal.previous.version) {
+        cleanupTransaction(platform, paths);
+        return { status: "restored", installed: existing, cause: currentError };
+      }
       if (journal.previous && platform.exists(paths.backup) && platform.exists(paths.backupMetadata)) {
         const previous = readJson(platform, paths.backupMetadata, "INVALID_RECOVERY_METADATA");
         const backupBytes = verifyFile(platform, paths.backup, previous.bytes, previous.sha256);
@@ -339,8 +348,7 @@ const SAMBootstrap = (() => {
           writeJsonAtomic(platform, paths.metadata, journal.candidateMetadata);
           const resumed = inspectInstalled(platform, environment);
           ensure(resumed.status === "valid", "RECOVERY_RESUME_FAILED", "First installation could not be resumed.");
-          cleanupTransaction(platform, paths);
-          return { status: "resumed", installed: resumed };
+          return { status: "pending-load", installed: resumed };
         } catch (stageError) {
           throw new SAMError("RECOVERY_REQUIRED", "Staged first installation is not usable. Recovery material was retained.", String(stageError));
         }
@@ -355,7 +363,8 @@ const SAMBootstrap = (() => {
     const paths = pathsFor(platform, environment);
     platform.createDirectory(paths.environmentRoot, true);
     platform.createDirectory(paths.dataRoot, true);
-    ensure(!platform.exists(paths.journal), "TRANSACTION_ACTIVE", "An earlier transaction must be recovered before installation.");
+    ensure(!platform.exists(paths.journal), "TRANSACTION_ACTIVE", "An earlier transaction must be confirmed or recovered before installation.");
+    ensure(![paths.stage, paths.backup, paths.backupMetadata, `${paths.journal}.next`, `${paths.metadata}.next`].some(p => platform.exists(p)), "RECOVERY_REQUIRED", "Unresolved recovery material blocks replacement.");
 
     const current = inspectInstalled(platform, environment);
     if (current.status === "valid") {
@@ -390,33 +399,28 @@ const SAMBootstrap = (() => {
         platform.copy(paths.core, paths.backup);
         verifyFile(platform, paths.backup, current.metadata.bytes, current.metadata.sha256);
         platform.copy(paths.metadata, paths.backupMetadata);
-        journal.phase = "backed-up";
-        writeJsonAtomic(platform, paths.journal, journal);
+
       } else if (current.status === "invalid") {
         removeIfExists(platform, paths.backup);
         removeIfExists(platform, paths.backupMetadata);
         if (platform.exists(paths.core)) platform.copy(paths.core, paths.backup);
         if (platform.exists(paths.metadata)) platform.copy(paths.metadata, paths.backupMetadata);
-        journal.phase = "invalid-quarantined";
-        writeJsonAtomic(platform, paths.journal, journal);
+
       }
 
       removeIfExists(platform, paths.core);
       platform.move(paths.stage, paths.core);
-      journal.phase = "promoted";
-      writeJsonAtomic(platform, paths.journal, journal);
+
       verifyFile(platform, paths.core, candidate.bytes.length, candidate.sha256);
       compileOnly(platform, candidate.bytes);
 
       writeJsonAtomic(platform, paths.metadata, candidateMetadata);
-      journal.phase = "metadata-written";
-      writeJsonAtomic(platform, paths.journal, journal);
+
       const installed = inspectInstalled(platform, environment);
       ensure(installed.status === "valid", "INSTALL_CONFIRMATION", "Installed Core did not pass read-back confirmation.");
 
-      journal.phase = "confirmed";
-      writeJsonAtomic(platform, paths.journal, journal);
-      cleanupTransaction(platform, paths);
+      // Keep the original journal and any verified prior Core until a fresh
+      // invocation successfully imports the exact candidate and validates run().
       return installed;
     } catch (error) {
       try {
@@ -427,8 +431,48 @@ const SAMBootstrap = (() => {
           recovery: String(recoveryError),
         });
       }
-      throw new SAMError("INSTALL_ROLLED_BACK", "Installation failed; a confirmed usable state was restored.", String(error));
+      throw new SAMError("INSTALL_INTERRUPTED", "Installation was interrupted; reenter Bootstrap to verify or recover. No successful install is claimed.", String(error));
     }
+  }
+
+  function confirmPendingLoad(platform, environment) {
+    const paths = pathsFor(platform, environment);
+    const installed = inspectInstalled(platform, environment);
+    ensure(installed.status === "valid", "CORE_UNAVAILABLE", "Core failed integrity or syntax verification.");
+    const pending = platform.exists(paths.journal);
+    if (pending) {
+      const j = readJson(platform, paths.journal, "CORRUPT_JOURNAL");
+      ensure(j.environment === environment && j.schema === "sam-core-transaction/v1" &&
+        j.candidate.sha256 === installed.metadata.sha256 && j.candidate.bytes === installed.metadata.bytes,
+        "RECOVERY_REQUIRED", "Pending transaction does not match installed Core.");
+    }
+    const core = platform.loadCore(paths.core);
+    ensure(core && typeof core.run === "function", "CORE_ENTRY", "Installed Core does not export run().");
+    if (pending) cleanupTransaction(platform, paths);
+    return core;
+  }
+
+  function abandonPending(platform, environment) {
+    const paths = pathsFor(platform, environment);
+    if (!platform.exists(paths.journal)) return;
+    const j = readJson(platform, paths.journal, "CORRUPT_JOURNAL");
+    ensure(j.schema === "sam-core-transaction/v1" && j.environment === environment, "CORRUPT_JOURNAL", "Invalid pending transaction.");
+    if (j.previous) {
+      const m = readJson(platform, paths.backupMetadata, "INVALID_RECOVERY_METADATA");
+      ensure(m.sha256 === j.previous.sha256 && m.version === j.previous.version, "RECOVERY_REQUIRED", "Prior metadata does not match journal.");
+      compileOnly(platform, verifyFile(platform, paths.backup, m.bytes, m.sha256));
+      if (platform.exists(paths.counterData)) ensure(readJson(platform, paths.counterData).schema === m.dataSchema, "DATA_SCHEMA_MISMATCH", "Prior Core is incompatible with persisted data.");
+      removeIfExists(platform, paths.core);
+      platform.copy(paths.backup, paths.core);
+      writeJsonAtomic(platform, paths.metadata, m);
+      ensure(inspectInstalled(platform, environment).status === "valid", "RECOVERY_RESTORE_FAILED", "Prior Core could not be restored.");
+    } else {
+      // No previously confirmed program exists. Remove only unconfirmed program
+      // and metadata, never synthetic or user data.
+      removeIfExists(platform, paths.core);
+      removeIfExists(platform, paths.metadata);
+    }
+    cleanupTransaction(platform, paths);
   }
 
   async function requestJson(platform, url) {
@@ -608,16 +652,22 @@ const SAMBootstrap = (() => {
       if (action === "cancel") return { status: "cancelled" };
       if (action === "run") {
         try {
+          const core = confirmPendingLoad(platform, environment);
           await platform.runCore(current.paths.core, {
             environment,
             environmentRoot: current.paths.environmentRoot,
             dataRoot: current.paths.dataRoot,
-          });
+          }, core);
           return { status: "core-ran" };
         } catch (error) {
           const rescue = await platform.confirm("Core failed to load", `The installed Core failed before or during entry. Open rescue without another Core execution?\n\n${String(error)}`);
           if (!rescue) return { status: "safe-stop", error };
         }
+      }
+      try { abandonPending(platform, environment); }
+      catch (error) {
+        await platform.notify("SAM stopped safely", error.message);
+        return { status: "safe-stop", error };
       }
     } else if (current.status === "invalid") {
       await platform.notify("Core unavailable", "The installed Core is missing, corrupt, incompatible, or unloadable. SAM will not execute it.");
@@ -629,7 +679,7 @@ const SAMBootstrap = (() => {
         await platform.notify("Core unchanged", "The exact latest Official Core is already installed.");
       }
       if (result.status === "installed") {
-        await platform.notify("Core installed", `Installed ${result.installed.metadata.version}. Run Bootstrap again to execute the confirmed Core.`);
+        await platform.notify("Core staged for confirmation", `Prepared ${result.installed.metadata.version}. Rerun Bootstrap and choose Run to verify module loading. Recovery material remains until that check passes.`);
       }
       return result;
     } catch (error) {
@@ -719,8 +769,8 @@ const SAMBootstrap = (() => {
         alert.addAction("OK");
         await alert.presentAlert();
       },
-      runCore: async (path, context) => {
-        const core = importModule(path);
+      loadCore: (path) => importModule(path),
+      runCore: async (path, context, core) => {
         ensure(core && typeof core.run === "function", "CORE_ENTRY", "Installed Core does not export run().");
         await core.run(context);
       },
@@ -736,6 +786,8 @@ const SAMBootstrap = (() => {
     validateManifest,
     inspectInstalled,
     recoverInterrupted,
+    confirmPendingLoad,
+    abandonPending,
     installCandidate,
     discoverCandidate,
     fetchAndInstall,

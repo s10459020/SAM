@@ -66,10 +66,10 @@ The transaction is:
 3. Copy a valid prior Core and metadata to temporary recovery files. An invalid prior installation is quarantined but never treated as a usable rollback.
 4. Promote the staged Core to fixed `core.js`.
 5. Read back byte count, SHA-256, and JavaScript syntax.
-6. Write fixed `current.json`, then re-inspect the complete installed state.
-7. Mark confirmed and only then remove transaction/recovery material.
+6. Write fixed `current.json`, then re-inspect the complete installed state; this is pending confirmation, not a confirmed load.
+7. On a fresh invocation, explicitly choose Run; import the verified module and check its run export before clearing recovery material. Rescue before import restores a verified prior Core or abandons the unconfirmed candidate without touching data.
 
-On reentry, Bootstrap processes the journal before loading Core. It completes a verified promoted candidate, restores a verified valid prior Core, resumes a verified first-install stage, or stops while retaining all recovery material. Installation never modifies environment data. A candidate with a different data schema is rejected, preventing an older program from running against changed data.
+On reentry, Bootstrap processes the journal before loading Core. It preserves a verified promoted or resumed candidate pending actual module-load confirmation, restores a verified prior Core, or stops with recovery material retained. The journal is written once, not replaced at intermediate phases; an orphaned journal staging file or other orphaned recovery material causes a safe stop. A safe stop is not successful rescue. Installation never modifies environment data. A candidate with a different data schema is rejected, preventing an older program from running against changed data.
 
 ## Known limits and unproven behavior
 

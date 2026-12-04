@@ -56,6 +56,12 @@ function fakePlatform(options = {}) {
     selectTestCandidate: async (candidates) => options.selectTestCandidate ? options.selectTestCandidate(candidates) : 0,
     confirm: async () => options.confirm !== false,
     notify: async (title, message) => notifications.push({ title, message }),
+    loadCore: (path) => {
+      if (options.loadError) throw options.loadError;
+      const module = {exports:{}};
+      new Function("module","exports",Buffer.from(files.get(path)).toString("utf8"))(module,module.exports);
+      return module.exports;
+    },
     runCore: async () => { runCount += 1; if (options.runError) throw options.runError; },
   };
   return platform;
@@ -167,6 +173,11 @@ function test(name, body) { tests.push({ name, body }); }
 
 (async () => {
   const api = await loadBootstrap();
+  function installConfirmed(platform,cand) {
+    const installed = api.installCandidate(platform,cand);
+    api.confirmPendingLoad(platform,cand.environment);
+    return installed;
+  }
 
   test("SHA-256 known vector", () => {
     assert.equal(api.sha256Hex(utf8("abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
@@ -174,7 +185,7 @@ function test(name, body) { tests.push({ name, body }); }
 
   test("first install creates one confirmed effective Core", () => {
     const platform = fakePlatform();
-    const installed = api.installCandidate(platform, candidate(api, "0.1.0"));
+    const installed = installConfirmed(platform, candidate(api, "0.1.0"));
     assert.equal(installed.status, "valid");
     assert.equal(installed.metadata.version, "0.1.0");
     assert.equal(platform.exists(installed.paths.journal), false);
@@ -183,7 +194,7 @@ function test(name, body) { tests.push({ name, body }); }
 
   test("valid Core normal load makes no remote request", async () => {
     const platform = fakePlatform({ installedAction: "run" });
-    api.installCandidate(platform, candidate(api, "0.1.0"));
+    installConfirmed(platform, candidate(api, "0.1.0"));
     const result = await api.main(platform);
     assert.equal(result.status, "core-ran");
     assert.equal(platform.runCount, 1);
@@ -192,7 +203,7 @@ function test(name, body) { tests.push({ name, body }); }
 
   test("manual rescue skips Core execution", async () => {
     const platform = fakePlatform({ installedAction: "rescue" });
-    api.installCandidate(platform, candidate(api, "0.1.0"));
+    installConfirmed(platform, candidate(api, "0.1.0"));
     const result = await api.main(platform);
     assert.equal(result.status, "safe-stop");
     assert.equal(platform.runCount, 0);
@@ -207,7 +218,7 @@ function test(name, body) { tests.push({ name, body }); }
 
   test("corrupt Core is never executed", async () => {
     const platform = fakePlatform();
-    const installed = api.installCandidate(platform, candidate(api, "0.1.0"));
+    const installed = installConfirmed(platform, candidate(api, "0.1.0"));
     platform.writeText(installed.paths.core, "corrupt");
     const result = await api.main(platform);
     assert.equal(result.status, "safe-stop");
@@ -216,21 +227,23 @@ function test(name, body) { tests.push({ name, body }); }
 
   test("corrupt Core is quarantined and rescued by an exact candidate", async () => {
     const platform = fakePlatform();
-    const installed = api.installCandidate(platform, candidate(api, "0.1.0"));
+    const installed = installConfirmed(platform, candidate(api, "0.1.0"));
     platform.writeText(installed.paths.core, "corrupt");
     configureRemote(api, platform);
     const result = await api.main(platform);
     assert.equal(result.status, "installed");
     assert.equal(platform.runCount, 0);
     assert.equal(api.inspectInstalled(platform, "test").status, "valid");
+    assert.equal(platform.exists(installed.paths.backup), true);
+    api.confirmPendingLoad(platform,"test");
     assert.equal(platform.exists(installed.paths.backup), false);
   });
 
   test("unchanged Bootstrap replaces V1 with compatible V2 and preserves data", () => {
     const platform = fakePlatform();
-    const first = api.installCandidate(platform, candidate(api, "0.1.0"));
+    const first = installConfirmed(platform, candidate(api, "0.1.0"));
     platform.writeText(first.paths.counterData, '{"schema":1,"count":7}\n');
-    const second = api.installCandidate(platform, candidate(api, "0.2.0", "five"));
+    const second = installConfirmed(platform, candidate(api, "0.2.0", "five"));
     assert.equal(second.metadata.version, "0.2.0");
     assert.equal(platform.readText(second.paths.counterData), '{"schema":1,"count":7}\n');
   });
@@ -243,6 +256,7 @@ function test(name, body) { tests.push({ name, body }); }
     const first = await api.main(platform);
     assert.equal(first.status, "installed");
     assert.equal(first.installed.metadata.version, "0.1.0");
+    api.confirmPendingLoad(platform,"test");
     platform.writeText(first.installed.paths.counterData, '{"schema":1,"count":2}\n');
     selection = 0;
     const second = await api.main(platform);
@@ -251,13 +265,15 @@ function test(name, body) { tests.push({ name, body }); }
     assert.equal(second.installed.paths.core, first.installed.paths.core);
     assert.equal(platform.readText(second.installed.paths.counterData), '{"schema":1,"count":2}\n');
     assert.equal(platform.runCount, 0);
+    assert.equal(platform.exists(second.installed.paths.journal), true);
+    api.confirmPendingLoad(platform,"test");
     assert.equal(platform.exists(second.installed.paths.journal), false);
     assert.equal(platform.exists(second.installed.paths.backup), false);
   });
 
   test("candidate selection cancellation preserves installed Core", async () => {
     const platform = fakePlatform({ selectTestCandidate: () => null });
-    const current = api.installCandidate(platform, candidate(api, "0.1.0"));
+    const current = installConfirmed(platform, candidate(api, "0.1.0"));
     configureRemote(api, platform, { version: "0.1.0" });
     const second = configureRemote(api, platform, { version: "0.2.0", appendRelease: true });
     const result = await api.fetchAndInstall(platform, "test");
@@ -339,13 +355,14 @@ function test(name, body) { tests.push({ name, body }); }
     const { paths } = writeJournal(api, platform, cand, null);
     platform.writeBytes(paths.stage, cand.bytes);
     const recovered = api.recoverInterrupted(platform, "test");
-    assert.equal(recovered.status, "resumed");
+    assert.equal(recovered.status, "pending-load");
+    api.confirmPendingLoad(platform,"test");
     assert.equal(api.inspectInstalled(platform, "test").status, "valid");
   });
 
   test("interrupted replacement restores confirmed previous Core", () => {
     const platform = fakePlatform();
-    const first = api.installCandidate(platform, candidate(api, "0.1.0"));
+    const first = installConfirmed(platform, candidate(api, "0.1.0"));
     const previous = first.metadata;
     const oldBytes = platform.readBytes(first.paths.core);
     const next = candidate(api, "0.2.0", "five");
@@ -361,7 +378,7 @@ function test(name, body) { tests.push({ name, body }); }
 
   test("interrupted confirmation completes verified promoted Core", () => {
     const platform = fakePlatform();
-    const first = api.installCandidate(platform, candidate(api, "0.1.0"));
+    const first = installConfirmed(platform, candidate(api, "0.1.0"));
     const previous = first.metadata;
     const oldBytes = platform.readBytes(first.paths.core);
     const next = candidate(api, "0.2.0", "five");
@@ -370,8 +387,10 @@ function test(name, body) { tests.push({ name, body }); }
     platform.writeBytes(paths.backup, oldBytes);
     platform.writeText(paths.backupMetadata, `${JSON.stringify(previous)}\n`);
     const recovered = api.recoverInterrupted(platform, "test");
-    assert.equal(recovered.status, "completed");
+    assert.equal(recovered.status, "pending-load");
     assert.equal(recovered.installed.metadata.version, "0.2.0");
+    assert.equal(platform.exists(paths.backup), true);
+    api.confirmPendingLoad(platform,"test");
     assert.equal(platform.exists(paths.backup), false);
   });
 
@@ -387,16 +406,16 @@ function test(name, body) { tests.push({ name, body }); }
 
   test("incompatible persisted data blocks replacement", () => {
     const platform = fakePlatform();
-    const first = api.installCandidate(platform, candidate(api, "0.1.0"));
+    const first = installConfirmed(platform, candidate(api, "0.1.0"));
     platform.writeText(first.paths.counterData, '{"schema":2,"count":7}\n');
-    assert.throws(() => api.installCandidate(platform, candidate(api, "0.2.0")), (error) => error.code === "DATA_SCHEMA_INCOMPATIBLE");
+    assert.throws(() => installConfirmed(platform, candidate(api, "0.2.0")), (error) => error.code === "DATA_SCHEMA_INCOMPATIBLE");
     assert.equal(platform.readText(first.paths.counterData), '{"schema":2,"count":7}\n');
   });
 
   test("successful transaction cleans only temporary recovery material", () => {
     const platform = fakePlatform();
-    const first = api.installCandidate(platform, candidate(api, "0.1.0"));
-    const second = api.installCandidate(platform, candidate(api, "0.2.0"));
+    const first = installConfirmed(platform, candidate(api, "0.1.0"));
+    const second = installConfirmed(platform, candidate(api, "0.2.0"));
     assert.equal(second.status, "valid");
     for (const temporary of [second.paths.stage, second.paths.backup, second.paths.backupMetadata, second.paths.journal]) {
       assert.equal(platform.exists(temporary), false);
@@ -407,7 +426,7 @@ function test(name, body) { tests.push({ name, body }); }
   test("missing journal with transaction remnants fails closed", () => {
     for (const remnant of ["journalNext", "stage", "backup", "backupMetadata", "metadataNext"]) {
       const platform = fakePlatform();
-      const installed = api.installCandidate(platform, candidate(api, "0.1.0"));
+      const installed = installConfirmed(platform, candidate(api, "0.1.0"));
       const p = installed.paths;
       const target = ({journalNext: p.journal + ".next", stage: p.stage, backup: p.backup, backupMetadata: p.backupMetadata, metadataNext: p.metadata + ".next"})[remnant];
       platform.writeText(target, "interrupted transaction");
@@ -419,7 +438,7 @@ function test(name, body) { tests.push({ name, body }); }
 
   test("orphaned journal replacement blocks execution and remote install", async () => {
     const platform = fakePlatform({ installedAction: "rescue" });
-    const installed = api.installCandidate(platform, candidate(api, "0.1.0"));
+    const installed = installConfirmed(platform, candidate(api, "0.1.0"));
     platform.writeText(installed.paths.journal + ".next", "interrupted journal replacement");
     configureRemote(api, platform, { version: "0.2.0" });
     const result = await api.main(platform);
@@ -467,6 +486,7 @@ function test(name, body) { tests.push({ name, body }); }
     const p=fakePlatform({environment:"official"});
     const first=configureOfficial(p,"0.2.0");
     assert.equal((await api.fetchAndInstall(p,"official")).status,"installed");
+    api.confirmPendingLoad(p,"official");
     p.requestLog.length=0;
     assert.equal((await api.fetchAndInstall(p,"official")).status,"unchanged");
     assert.equal(p.requestLog.includes(first.coreUrl),false);
@@ -478,6 +498,58 @@ function test(name, body) { tests.push({ name, body }); }
   });
   test("Unsafe numeric version component rejects", () => {
     assert.throws(()=>api.compareVersions("9007199254740993.0.0","1.0.0"),e=>e.code==="INVALID_VERSION");
+  });
+
+  test("pending candidate keeps prior Core until fresh import verifies entry", () => {
+    const p=fakePlatform();
+    installConfirmed(p,candidate(api,"0.1.0"));
+    const next=api.installCandidate(p,candidate(api,"0.2.0"));
+    assert.equal(p.exists(next.paths.backup),true);
+    assert.equal(api.recoverInterrupted(p,"test").status,"pending-load");
+    assert.equal(p.exists(next.paths.backup),true);
+    api.confirmPendingLoad(p,"test");
+    assert.equal(p.exists(next.paths.journal),false);
+    assert.equal(p.exists(next.paths.backup),false);
+  });
+  test("actual load failure preserves recovery; explicit rescue restores prior without entry", async () => {
+    const p=fakePlatform({confirm:false});
+    installConfirmed(p,candidate(api,"0.1.0"));
+    const next=api.installCandidate(p,candidate(api,"0.2.0"));
+    p.loadCore=()=>{throw Error("import failure")};
+    const result=await api.main(p);
+    assert.equal(result.status,"safe-stop");
+    assert.equal(p.exists(next.paths.backup),true);
+    assert.equal(p.runCount,0);
+    api.abandonPending(p,"test");
+    assert.equal(api.inspectInstalled(p,"test").metadata.version,"0.1.0");
+  });
+  test("missing entry export is not a confirmed install", () => {
+    const p=fakePlatform();
+    const cand=candidate(api,"0.1.0"); cand.bytes=utf8("module.exports = {};");cand.sha256=api.sha256Hex(cand.bytes);
+    const next=api.installCandidate(p,cand);
+    assert.throws(()=>api.confirmPendingLoad(p,"test"),e=>e.code==="CORE_ENTRY");
+    assert.equal(p.exists(next.paths.journal),true);
+    api.abandonPending(p,"test");
+    assert.equal(api.inspectInstalled(p,"test").status,"missing");
+  });
+  test("actual journal move interruption preserves staged bytes and stops on reentry", () => {
+    const p=fakePlatform();
+    const old=installConfirmed(p,candidate(api,"0.1.0"));
+    const move=p.move;
+    p.move=(a,b)=>{if(b===old.paths.journal)throw Error("journal move interruption");move(a,b)};
+    assert.throws(()=>api.installCandidate(p,candidate(api,"0.2.0")),e=>String(e).includes("journal move interruption"));
+    assert.equal(p.exists(old.paths.journal+".next"),true);
+    assert.throws(()=>api.recoverInterrupted(p,"test"),e=>e.code==="RECOVERY_REQUIRED");
+    assert.equal(api.inspectInstalled(p,"test").metadata.version,"0.1.0");
+  });
+  test("actual promotion interruption recovers prior Core without executing it", () => {
+    const p=fakePlatform();
+    const old=installConfirmed(p,candidate(api,"0.1.0"));
+    const move=p.move;
+    p.move=(a,b)=>{if(b===old.paths.core)throw Error("promotion interruption");move(a,b)};
+    assert.throws(()=>api.installCandidate(p,candidate(api,"0.2.0")),e=>e.code==="INSTALL_INTERRUPTED");
+    assert.equal(api.inspectInstalled(p,"test").metadata.version,"0.1.0");
+    assert.equal(p.runCount,0);
   });
 
   let passed = 0;
