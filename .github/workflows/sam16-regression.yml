@@ -1,0 +1,35 @@
+name: SAM-16 test-tool regression
+on:
+  push:
+    branches: [develop]
+    paths: [src/probe/sam16-dashboard.js, scripts/build_sam16.py, tests/sam16.test.js, docs/SAM-16-procedure.md, .github/workflows/sam16-regression.yml]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build and verify unchanged fixtures and new dashboard
+        run: |
+          set -euo pipefail
+          python3 --version
+          node --version
+          python3 scripts/build_sam14.py
+          python3 scripts/build_sam05.py
+          python3 scripts/build_sam16.py
+          for v in 0.8.0 0.9.0 0.10.0; do node --check artifacts/sam-16/$v/sam-core-test.js; done
+          node tests/bootstrap.test.js
+          node tests/sam14.test.js
+          node tests/sam05.test.js
+          node tests/.sam16-compat.generated.cjs
+          node tests/sam16.test.js
+          test "$(sha256sum src/bootstrap/sam-bootstrap.js | cut -d' ' -f1)" = 046737f9e5398bcaa0bdf9fbb2ba1a4ee58243c8ecd8c0b328c78e3a673a2e94
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sam16-candidates
+          path: artifacts/sam-16/
+          if-no-files-found: error
