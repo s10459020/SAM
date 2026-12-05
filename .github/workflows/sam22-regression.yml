@@ -9,6 +9,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -30,6 +33,25 @@ jobs:
           PY
           node --check artifacts/sam-22/sam-updater-test.js
           node tests/sam22.test.cjs artifacts/sam-22/sam-updater-test.js
+          node tests/sam22-native.test.cjs artifacts/sam-22/sam-updater-test.js
+          # Recreate the actual previously approved 0.1.1 bytes, not a synthetic source version.
+          mkdir -p artifacts/sam-20
+          git show 69e1b58b92d9e308d41005dfed0d1b04ec26a91e:src/three-layer/updater-repair.js > /tmp/sam22-prev.js
+          python - <<'PY'
+          import pathlib,hashlib,json
+          c="69e1b58b92d9e308d41005dfed0d1b04ec26a91e"
+          b=pathlib.Path("/tmp/sam22-prev.js").read_bytes().replace(b"__BUILD_COMMIT__",c.encode())
+          h=hashlib.sha256(b).hexdigest()
+          assert len(b)==2537 and h=="ececfd341044b2b5288493584a9fef0897e5534e0e2716d5cc759740bb49f259"
+          p=pathlib.Path("artifacts/sam-20")
+          (p/"sam-updater-test.js").write_bytes(b)
+          m={"schema":"sam-updater-release/v1","component":"updater","channel":"test","version":"0.1.1","buildCommit":c,"api":1,"bootstrapApi":{"min":1,"maxExclusive":2},"releaseTag":"sam-updater-test-v0.1.1","asset":{"name":"sam-updater-test.js","bytes":len(b),"sha256":h}}
+          mb=(json.dumps(m,indent=2)+"\n").encode()
+          assert hashlib.sha256(mb).hexdigest()=="c70f75ca3492e962bc02ecb84b67807ac5dde4109766b8e6b263604a41d16b54"
+          (p/"sam-updater-test.manifest.json").write_bytes(mb)
+          PY
+          cp src/three-layer/bootstrap-repair.template.js artifacts/sam-20/sam-bootstrap-repair.UNBOUND.js
+          node tests/sam22-bootstrap.test.cjs
           sha256sum artifacts/sam-22/*
       - uses: actions/upload-artifact@v4
         with:
