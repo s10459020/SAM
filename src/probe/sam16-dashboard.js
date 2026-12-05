@@ -131,8 +131,9 @@ const SIM_CASES=new Set(["P03","P08","P10","P11","P12","P13","P16"]);
 function catalogAllows(caseId,manager,id){
   return !(caseId==="P14"&&((manager==="M1"&&id===APP_IDS[1])||(manager==="M3"&&id===APP_IDS[0])));
 }
-function dashboardActions(caseId,manager,hasOwnedA){
-  const a=[["case","Choose case"],["runs","Open existing run"],["version","SAM version ↑ / ↓"]];
+function dashboardActions(caseId,manager,hasOwnedA,hasRunRoot=true){
+  const a=[["case","Choose case"],["version","SAM version ↑ / ↓"]];
+  if(hasRunRoot)a.splice(1,0,["runs","Open existing run"]);
   if(!caseId){a.unshift(["start","Start P01"]);a.push(["env","Environment evidence"]);return a;}
   if(CASES.indexOf(caseId)>0)a.unshift(["prev","← Previous case"]);
   if(CASES.indexOf(caseId)<CASES.length-1)a.unshift(["next","Next case →"]);
@@ -171,8 +172,20 @@ async function runDashboard(context,io){
   while(true){
     try{
       const m=r?p.owned(r).m:null,caseId=m?.caseId||null;
-      const actions=dashboardActions(caseId,PROBE_INFO.manager,!!m?.entries[APP_IDS[0]]);
-      const message=PROBE_INFO.version+" · Test only"+(m?"\n"+caseId+" · "+r:"\nNo active run");
+      const actions=dashboardActions(caseId,PROBE_INFO.manager,!!m?.entries[APP_IDS[0]],fm.fileExists(p.base));
+      let message=PROBE_INFO.version+" · Test only"+(m?"\n"+caseId+" · "+r:"\nNo active run");
+      if(m&&APP_CASES.has(caseId)){
+        // Lightweight local file status; no event-log scan, no remote query, and
+        // file presence is not treated as Scriptable script registration.
+        const statuses=APP_IDS.map((id,i)=>{
+          const q=p.paths(r,id),file=fm.joinPath(q.path,"program.js");
+          if(!m.entries[id])return (i?"B":"A")+": not installed";
+          if(!fm.fileExists(q.entry)||!fm.fileExists(file))return (i?"B":"A")+": entry/program missing";
+          const body=fm.readString(file),v=VERSIONS.find(v=>body===makeRuntime(id,v));
+          return (i?"B":"A")+": "+(v||"unrecognized fixture")+" (files)";
+        });
+        message+="\n"+statuses.join(" · ");
+      }
       const i=await ask("SAM Probe "+PROBE_INFO.manager,message,actions.map(x=>x[1]));
       if(i<0||!actions[i])return;
       const action=actions[i][0];
@@ -229,8 +242,12 @@ async function runDashboard(context,io){
 async function run(context){
   const fm=FileManager.local(),hash=s=>SAMUpdate.sha256Hex(Data.fromString(s).getBytes());
   const environment=()=>{const data={device:Device.model(),iOS:Device.systemVersion(),battery:Device.batteryLevel(),script:Script.name(),moduleFilename:module.filename,localDocuments:fm.documentsDirectory(),localLibrary:fm.libraryDirectory(),scriptable:"unknown",iCloud:"unknown"};try{const cloud=FileManager.iCloud();data.cloudDocuments=cloud.documentsDirectory();data.cloudLibrary=cloud.libraryDirectory()}catch(e){data.cloudError=String(e)}return data};
-  let cloudRoots=[];try{const cloud=FileManager.iCloud();cloudRoots=[cloud.documentsDirectory(),cloud.libraryDirectory()]}catch(_){}
-  const redact=s=>[[fm.documentsDirectory(),"<local-documents>"],[fm.libraryDirectory(),"<local-library>"],...cloudRoots.map(x=>[x,"<icloud-root>"])].filter(([x])=>typeof x==="string"&&x.length>0).reduce((v,[x,y])=>v.split(x).join(y),s);
+  // Do not initialize iCloud or enumerate evidence just to show the dashboard.
+  let redactRoots=null;
+  const redact=s=>{
+    if(redactRoots===null){let cloudRoots=[];try{const cloud=FileManager.iCloud();cloudRoots=[cloud.documentsDirectory(),cloud.libraryDirectory()]}catch(_){}redactRoots=[[fm.documentsDirectory(),"<local-documents>"],[fm.libraryDirectory(),"<local-library>"],...cloudRoots.map(x=>[x,"<icloud-root>"])].filter(([x])=>typeof x==="string"&&x.length>0).sort((a,b)=>b[0].length-a[0].length);}
+    return redactRoots.reduce((v,[x,y])=>v.split(x).join(y),s);
+  };
   return runDashboard(context,{fm,probeOptions:{importer:importModule,keychain:Keychain,environment,hash},ask:choose,tell:notify,redact,copy:s=>Pasteboard.copyString(s),updatePlatform:()=>SAMUpdate.createScriptablePlatform()});
 }
 module.exports=Object.freeze({info:PROBE_INFO,run,createProbe,initial,migrate,validateState,applyEvent,makeRuntime,entrySource,simulated,CASES,createCatalog,selectAdjacent,manageLazyUpdate,dashboardActions,runDashboard});
