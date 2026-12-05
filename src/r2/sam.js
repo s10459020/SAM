@@ -11,7 +11,7 @@ const appId=x=>typeof x==="string"&&/^[a-z][a-z0-9-]{0,47}$/.test(x)&&!["sam","s
 const channel=x=>x==="official"||x==="test";
 const API="https://api.github.com";
 const allowed=u=>typeof u==="string"&&/^https:\/\/(api\.github\.com|github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)(\/|$)/.test(u);
-const VERSION="0.1.0",BUILD="__BUILD_COMMIT__";
+const VERSION="0.1.1",BUILD="__BUILD_COMMIT__";
 // Unconfigured source deliberately fails closed. S03 must bind verified repository identity before first phone delivery.
 const CATALOG=Object.freeze([{appId:"moneywidget",name:"MoneyWidget",repository:null,repositoryId:null,entry:{official:"MoneyWidget",test:"MoneyWidget-Test"}}]);
 function engine(p,catalog=CATALOG){
@@ -155,20 +155,80 @@ function engine(p,catalog=CATALOG){
 
 
 
+
+// Fixed standalone entry. The hash function is embedded from the same source.
+// Never run an App while a manager transaction is pending.
+function managedEntry(id,ch){
+ must(appId(id)&&channel(ch),"ENTRY_CONFIG");
+ return '"use strict";\n'+
+ 'const SHA256_K='+JSON.stringify(SHA256_K)+';\n'+rotr.toString()+'\n'+sha256Hex.toString()+'\n'+
+ '('+String.raw function entryRuntime(id,ch){
+   const fail=m=>{throw Error(m)};
+   const fm=FileManager.local(),join=(a,b)=>fm.joinPath(a,b);
+   const root=join(join(join(join(fm.documentsDirectory(),"SAM-R2"),ch),"apps"),id);
+   const get=n=>join(root,n),read=n=>JSON.parse(fm.readString(get(n)));
+   async function run(){
+     if(!fm.fileExists(get("owner.json"))||!fm.fileExists(get("installed.json")))fail("NOT_INSTALLED");
+     const o=read("owner.json"),t=read("installed.json");
+     if(o.schema!=="sam-r2-owner/v1"||o.appId!==id||o.channel!==ch||t.appId!==id||t.channel!==ch)fail("OWNER");
+     if(["pending.json","candidate.js","recovery.js","recovery.json"].some(n=>fm.fileExists(get(n))))fail("PENDING_SAFE_STOP");
+     const code=get("program.js"),b=Array.from(Data.fromFile(code).getBytes());
+     if(!t.asset||b.length!==t.asset.bytes||sha256Hex(b)!==t.asset.sha256)fail("BYTES_HASH");
+     const m=importModule(code),e={component:"app",packageId:id,channel:ch,version:t.version,buildCommit:t.buildCommit,api:1,filename:code};
+     if(!m||typeof m.describe!=="function"||typeof m.run!=="function"||typeof m.health!=="function")fail("MODULE");
+     const nonce=Date.now()+":"+Math.random(),a=m.describe(),h=m.health({...e,nonce,dataRoot:get("data"),readOnly:true});
+     if(![a,h].every(v=>v&&Object.entries(e).every(([k,x])=>v[k]===x))||h.nonce!==nonce||h.healthy!==true||h.compatible!==true)fail("IDENTITY");
+     if(fm.fileExists(get("pending.json"))||JSON.stringify(read("installed.json"))!==JSON.stringify(t))fail("TRANSACTION_CHANGED");
+     // No guarantee of cross-process exclusion: M02 must provide safe business commits.
+     await m.run({appId:id,channel:ch,dataRoot:get("data"),config,args});
+   }
+   return run().then(()=>Script.complete()).catch(e=>{console.error(String(e));Script.complete()});
+ }.toString() +')('+JSON.stringify(id)+','+JSON.stringify(ch)+');\n';
+}
+
 // Native adapter intentionally conservative: no claim of cross-process exclusion.
-// Until I01 proves entry location and safe coordination, mutation gate stays closed.
-function native(){
+// Empty-data operations only; existing-data update is deliberately blocked until safe coordination is verified.
+function native(catalog=CATALOG){
  const fm=FileManager.local(),doc=fm.documentsDirectory(),root=fm.joinPath(doc,"SAM-R2");
- const inside=x=>{must(x===root||x.startsWith(root+"/"),"WRITE_BOUNDARY");must(!x.split("/").some(s=>s===".."||s==="."),"PATH");return x};
+ const validId=x=>appId(x)&&catalog.some(c=>c.appId===x);
+ const entryNames=catalog.flatMap(c=>Object.values(c.entry));
+ const entryPaths=entryNames.map(n=>fm.joinPath(doc,n+".js"));
+ const inside=x=>{must(typeof x==="string"&&!x.split("/").some(s=>s===".."||s==="."),"PATH");
+ if(entryPaths.includes(x))return x;
+ const tail=x===root?"":x.startsWith(root+"/")?x.slice(root.length+1):null;
+ must(tail!==null,"WRITE_BOUNDARY");
+ const a=tail?tail.split("/"):[];
+ must(a.length===0||(channel(a[0])&&(a.length===1||a[1]==="apps"&&(a.length===2||validId(a[2])&&(a.length===3||a.length===4&&["owner.json","program.js","installed.json","data","pending.json","candidate.js","recovery.js","recovery.json"].includes(a[3]))))),"WRITE_BOUNDARY");
+ return x};
  const encode=s=>Array.from(Data.fromString(s).getBytes()),decode=b=>Data.fromBytes(b).toRawString("UTF-8");
- const entrySource=(id,ch)=>"// SAM R2 managed entry "+id+" "+ch+"\n";
+ const entrySource=(id,ch)=>managedEntry(id,ch);
  const p={documents:()=>doc,join:(a,b)=>fm.joinPath(a,b),entryPath:n=>fm.joinPath(doc,n+".js"),entrySource,exists:x=>fm.fileExists(x),read:x=>Array.from(Data.fromFile(x).getBytes()),encode,decode,
  write:(x,b)=>fm.write(inside(x),Data.fromBytes(b)),mkdir:x=>fm.createDirectory(inside(x),false),copy:(a,b)=>fm.copy(inside(a),inside(b)),remove:x=>fm.remove(inside(x)),compile:s=>new Function("module","exports",s),load:x=>importModule(inside(x)),nonce:()=>Date.now()+":"+Math.random(),
- canMutate:()=>false,preflight:()=>false,
+ // Scriptable has no documented cross-process atomic lock. Only permit program
+ // operations when the data directory is absent or empty; nonempty data is a
+ // safety blocker until an actual cooperative execution contract is verified.
+ canMutate:q=>{
+   if(q.id!== "moneywidget"||!channel(q.ch))return false;
+   if(fm.fileExists(q.entry)&&decode(Array.from(Data.fromFile(q.entry).getBytes()))!==entrySource(q.id,q.ch))return false;
+   if(fm.fileExists(q.data)&&(!fm.isDirectory(q.data)||fm.listContents(q.data).length!==0))return false;
+   return true;
+ },
+ preflight:(q,t,d)=>{
+   if(!fm.fileExists(q.data)||!fm.isDirectory(q.data)||fm.listContents(q.data).length!==0)return false;
+   const b=Array.from(Data.fromFile(q.stage).getBytes());
+   must(b.length===t.asset.bytes&&sha256Hex(b)===t.asset.sha256,"PREFLIGHT_HASH");
+   const mod={filename:q.code,exports:{}};
+   new Function("module","exports",decode(b))(mod,mod.exports);
+   const m=mod.exports,nonce=Date.now()+":"+Math.random();
+   const expected={component:"app",packageId:q.id,channel:q.ch,version:t.version,buildCommit:t.buildCommit,api:1,filename:q.code};
+   if(!m||typeof m.describe!=="function"||typeof m.health!=="function"||typeof m.run!=="function")return false;
+   const a=m.describe(),h=m.health({...expected,nonce,dataRoot:q.data,compat:d,readOnly:true});
+   return [a,h].every(v=>v&&Object.entries(expected).every(([k,x])=>v[k]===x))&&h.nonce===nonce&&h.healthy===true&&h.compatible===true&&fm.listContents(q.data).length===0;
+ },
  request:async(url,accept)=>{must(allowed(url),"URL");const r=new Request(url);r.headers={"User-Agent":"SAM-R2","Accept":accept,"X-GitHub-Api-Version":"2026-03-10"};r.allowInsecureRequest=false;r.timeoutInterval=30;r.onRedirect=v=>allowed(v.url)?v:null;const d=await r.load();return {status:r.response.statusCode,url:r.response.url,bytes:Array.from(d.getBytes())}},
  approve:async(title,t)=>{const a=new Alert();a.title=title;a.message=JSON.stringify(t,null,2);a.addAction("Confirm");a.addCancelAction("Cancel");return await a.presentAlert()===0}};
- return engine(p)
+ return engine(p,catalog)
 }
 async function main(){const e=native();let ch="official";while(true){const a=new Alert();a.title="SAM "+VERSION+" · "+ch;a.message=e.listApps(ch).map(x=>x.name+" — "+x.status+(x.version?" "+x.version:"")).join("\n");a.addAction("MoneyWidget");a.addAction(ch==="official"?"Switch to isolated test":"Switch to official");a.addCancelAction("Exit");const i=await a.presentAlert();if(i<0)return;if(i===1){ch=ch==="official"?"test":"official";continue}const b=new Alert();b.title="MoneyWidget";b.addAction("Check / install / update");b.addAction("Confirm pending");b.addAction("Remove (keep data)");b.addCancelAction("Back");const k=await b.presentAlert();if(k<0)continue;const c=new Alert();try{const r=await (k===0?e.install("moneywidget",ch):k===1?e.confirm("moneywidget",ch):e.remove("moneywidget",ch));c.title=r.status;c.message=JSON.stringify(r)}catch(err){c.title="Stopped";c.message=String(err.message)}c.addAction("OK");await c.presentAlert()}}
-if(typeof module!=="undefined")module.exports=Object.freeze({engine,sha256Hex,VERSION,BUILD});
+if(typeof module!=="undefined")module.exports=Object.freeze({engine,sha256Hex,managedEntry,native,VERSION,BUILD});
 if(typeof Script!=="undefined")main().then(()=>Script.complete()).catch(e=>{console.error(e);Script.complete()});
