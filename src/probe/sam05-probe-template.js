@@ -65,7 +65,7 @@ function entryMain(params){
       let state=check(read());record.before=state;
       if(config.runsInWidget){
         const a=args.widgetAction;
-        if(a!=null){const act=typeof a==="string"?a:a.id;if(params.caseId==="P16"){record.status="rejected-conservative";record.input=act;}else if(act==="delay-v1")state=await action("inc-v1",5000);else state=await action(act);}
+        if(a!=null){const act=typeof a==="string"?a:a.id;if(params.caseId==="P16"){record.status="rejected-conservative";record.input=act;}else if(params.caseId==="P04"&&["wait-1","wait-3","wait-5"].includes(act)){record.phase="bounded-widget-wait";record.input=act;await wait(Number(act.slice(-1))*1000);record.status="completed";}else if(act==="delay-v1"&&["P10","P13"].includes(params.caseId))state=await action("inc-v1",5000);else state=await action(act);}
         const w=new ListWidget();w.addText(id+" · "+runtime.version);w.addText(String(state.count));w.addText(args.widgetParameter||"no parameter");
         w.addText("Probe only");w.refreshAfterDate=new Date(Date.now()+60000);
         // Runtime feature detection. Unsupported native interaction is evidence, not URL fallback.
@@ -76,7 +76,7 @@ function entryMain(params){
           return false;
         };
         record.nativeButton=add("+1","inc-v1");if(typeof w.addRefreshButton==="function")w.addRefreshButton("Refresh");if(id==="sam.probe.a")add("-1","dec-v1");
-        if(runtime.version==="0.1.0")add("old","retired-v1");if(["P10","P13"].includes(params.caseId))add("Delay +1","delay-v1");
+        if(runtime.version==="0.1.0")add("old","retired-v1");if(["P10","P13"].includes(params.caseId))add("Delay +1","delay-v1");if(params.caseId==="P04"){add("1s","wait-1");add("3s","wait-3");add("5s","wait-5");}
         if(!record.nativeButton)w.addText("Native button unavailable");
         record.refreshAfter=w.refreshAfterDate.toISOString();Script.setWidget(w);
       }else{
