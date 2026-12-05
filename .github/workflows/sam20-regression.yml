@@ -1,0 +1,31 @@
+name: SAM-20 repair regression
+on:
+  push:
+    branches: [develop]
+    paths: [src/three-layer/bootstrap-repair.template.js, src/three-layer/updater-repair.js, scripts/build_sam20.py, tests/sam20.test.cjs, docs/SAM-20-procedure.md, .github/workflows/sam20-regression.yml, AGENTS.md]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reproduce fixed one-version candidate and regression
+        run: |
+          set -euo pipefail
+          python3 scripts/build_sam20.py | tee artifacts-sam20-build.log
+          node --check artifacts/sam-20/sam-updater-test.js
+          cp artifacts/sam-20/sam-bootstrap-repair.UNBOUND.js /tmp/sam20-check.mjs
+          node --check /tmp/sam20-check.mjs
+          SAM_LEGACY_JS=artifacts/sam-20/fixture-legacy-0.1.0.js node tests/sam20.test.cjs | tee artifacts-sam20-regression.log
+          grep -Fx 'SAM20 RESULT 36/36' artifacts-sam20-regression.log
+          rm artifacts/sam-20/fixture-legacy-0.1.0.js
+          cp artifacts-sam20-{build,regression}.log artifacts/sam-20/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sam20-single-repair-candidate
+          path: artifacts/sam-20/
+          if-no-files-found: error
