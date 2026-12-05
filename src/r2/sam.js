@@ -11,7 +11,7 @@ const appId=x=>typeof x==="string"&&/^[a-z][a-z0-9-]{0,47}$/.test(x)&&!["sam","s
 const channel=x=>x==="official"||x==="test";
 const API="https://api.github.com";
 const allowed=u=>typeof u==="string"&&/^https:\/\/(api\.github\.com|github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)(\/|$)/.test(u);
-const VERSION="0.1.2",BUILD="__BUILD_COMMIT__";
+const VERSION="0.1.3",BUILD="__BUILD_COMMIT__";
 // Repository identity verified from GitHub; S03 still controls exact publication authorization.
 const CATALOG=Object.freeze([{appId:"moneywidget",name:"MoneyWidget",repository:"s10459020/MoneyWidget",repositoryId:1481589629,entry:{official:"MoneyWidget",test:"MoneyWidget-Test"}}]);
 function engine(p,catalog=CATALOG){
@@ -200,14 +200,30 @@ function managedEntry(id,ch){
      const m=importModule(code),e={component:"app",packageId:id,channel:ch,version:t.version,buildCommit:t.buildCommit,api:1,filename:code};
      if(!m||typeof m.describe!=="function"||typeof m.run!=="function"||typeof m.health!=="function")fail("MODULE");
      const nonce=Date.now()+":"+Math.random(),a=m.describe(),h=m.health({...e,nonce,dataRoot:get("data"),readOnly:true});
-     if(![a,h].every(v=>v&&Object.entries(e).every(([k,x])=>v[k]===x))||h.nonce!==nonce||h.healthy!==true||h.compatible!==true)fail("IDENTITY");
-     if(fm.fileExists(get("pending.json"))||JSON.stringify(read("installed.json"))!==JSON.stringify(t))fail("TRANSACTION_CHANGED");
+     // Identity and nonce are mandatory even when the App reports a recoverable transaction.
+     if(![a,h].every(v=>v&&Object.entries(e).every(([k,x])=>v[k]===x))||h.nonce!==nonce)fail("IDENTITY");
+     const healthy=h.healthy===true&&h.compatible===true;
+     // Only the already-installed verified App may offer its existing explicit
+     // forward-recovery dialog. No update/install health exception, no Widget
+     // action, no unknown schema/corruption, no automatic recovery or rollback.
+     const recovery= id==="moneywidget"&&h.healthy===false&&h.compatible===false&&h.error==="RECOVERY_REQUIRED"&&config.runsInApp===true&&!config.runsInWidget&&args.widgetAction==null&&args.queryParameters?.samAction==null;
+     if(!healthy&&!recovery)fail("DATA_HEALTH_STOP");
+     if(["pending.json","candidate.js","recovery.js","recovery.json"].some(n=>fm.fileExists(get(n)))||JSON.stringify(read("installed.json"))!==JSON.stringify(t)||JSON.stringify(read("owner.json"))!==JSON.stringify(o)||sha256Hex(Array.from(Data.fromFile(code).getBytes()))!==t.asset.sha256)fail("TRANSACTION_CHANGED");
      // No guarantee of cross-process exclusion: M02 must provide safe business commits.
      assertLock();
      await m.run({appId:id,channel:ch,dataRoot:get("data"),config,args,assertLock});
      assertLock();
    }
-   return withAppLock(fm,id,ch,run).then(()=>Script.complete()).catch(e=>{console.error(String(e));Script.complete()});
+   async function visibleStop(e){
+     // Never expose financial state or offer a destructive reset in error UI.
+     console.error(String(e));
+     if(config.runsInWidget){
+       const w=new ListWidget();w.addText("MoneyWidget｜安全停止");w.addText("未確認操作成功。請開啟 MoneyWidget 管理入口檢查；不要重設資料。");Script.setWidget(w);
+     }else if(config.runsInApp){
+       const a=new Alert();a.title="MoneyWidget｜安全停止";a.message="未確認操作成功。請保留原資料及交易檔案，不要清除或重裝。";a.addAction("關閉");await a.presentAlert();
+     }
+   }
+   return withAppLock(fm,id,ch,run).catch(async e=>{try{await visibleStop(e)}catch(uiError){console.error(String(uiError))}}).finally(()=>Script.complete());
  }).toString() +')('+JSON.stringify(id)+','+JSON.stringify(ch)+');\n';
 }
 
