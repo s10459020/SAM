@@ -43,5 +43,8 @@ await test("stale health retains backup",async()=>{const [p,e]=setup();await ins
 await test("interrupted promotion rejects reentry",async()=>{const [p,e]=setup();const w=p.write;p.write=(x,b)=>{if(x.endsWith("/program.js"))throw Error("injected");w(x,b)};await assert.rejects(e.install("moneywidget","test"),/injected/);await assert.rejects(e.install("moneywidget","test"),/PENDING_SAFE_STOP/)});
 await test("remove retain data and reinstall",async()=>{const [p,e]=setup();await installed(p,e);p.files.set(root+"/data/budget.json",enc("sentinel"));assert.equal((await e.remove("moneywidget","test")).status,"REMOVED_DATA_KEPT");assert(!p.exists(entry));assert.equal(dec(p.read(root+"/data/budget.json")),"sentinel");await installed(p,e);assert.equal(dec(p.read(root+"/data/budget.json")),"sentinel")});
 await test("official and test isolation",async()=>{const [p,e]=setup();await installed(p,e);p.remote=fixture("1.0.0","official").remote;await e.install("moneywidget","official");await e.confirm("moneywidget","official");assert(p.exists("/docs/MoneyWidget.js"));assert(p.exists(entry));assert.equal(e.listApps("test")[0].version,"1.0.0")});
+await test("generated standalone entry syntax and fixed environment",()=>{
+ const {managedEntry}=require("../src/r2/sam.js");const a=managedEntry("moneywidget","test"),b=managedEntry("moneywidget","official");new Function(a);new Function(b);assert.notEqual(a,b);assert(a.includes("PENDING_SAFE_STOP"));assert(a.includes("BYTES_HASH"));assert.throws(()=>managedEntry("../bad","test"));assert.throws(()=>managedEntry("moneywidget","other"));
+});
 console.log("S02 PASS",n);
 })().catch(e=>{console.error(e);process.exitCode=1});
