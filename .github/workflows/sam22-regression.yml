@@ -1,0 +1,38 @@
+name: SAM22 regression
+on:
+  push:
+    branches: [develop]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check src/three-layer/updater-sam22.js
+      - run: node tests/sam22.test.cjs
+      - name: Build exact candidate
+        run: |
+          mkdir -p artifacts/sam-22
+          python - <<'PY'
+          import os,hashlib,json,pathlib
+          commit=os.environ["GITHUB_SHA"]
+          src=pathlib.Path("src/three-layer/updater-sam22.js").read_bytes()
+          assert src.count(b"__BUILD_COMMIT__")==1
+          data=src.replace(b"__BUILD_COMMIT__",commit.encode())
+          out=pathlib.Path("artifacts/sam-22")
+          (out/"sam-updater-test.js").write_bytes(data)
+          m={"schema":"sam-updater-release/v1","component":"updater","channel":"test","version":"0.1.2","buildCommit":commit,"api":1,"bootstrapApi":{"min":1,"maxExclusive":2},"releaseTag":"sam-updater-test-v0.1.2","asset":{"name":"sam-updater-test.js","bytes":len(data),"sha256":hashlib.sha256(data).hexdigest()}}
+          (out/"sam-updater-test.manifest.json").write_text(json.dumps(m,indent=2)+"\n")
+          PY
+          node --check artifacts/sam-22/sam-updater-test.js
+          node tests/sam22.test.cjs artifacts/sam-22/sam-updater-test.js
+          sha256sum artifacts/sam-22/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sam22-engineering-candidate
+          path: artifacts/sam-22/
+          if-no-files-found: error
