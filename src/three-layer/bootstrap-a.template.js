@@ -12,8 +12,13 @@ const SAM18 = (() => {
   const idOk=id=>Number.isSafeInteger(id)&&id>0;
   function validAsset(a,name,max){return a&&idOk(a.id)&&a.name===name&&Number.isSafeInteger(a.bytes)&&a.bytes>0&&a.bytes<=max&&isHex(a.sha256,64);}
   function checkAnchor(a){
-    must(a&&a.repositoryId===REPO_ID&&a.repository===REPO&&a.component==="updater"&&a.channel==="test"&&a.version==="0.1.0"&&a.api===1&&isHex(a.buildCommit,40)&&idOk(a.releaseId)&&a.releaseTag==="sam-updater-test-v0.1.0"&&validAsset(a.core,CORE_NAME,128*1024)&&validAsset(a.manifest,MANIFEST_NAME,8192)&&a.core.id!==a.manifest.id,"UNBOUND_OR_INVALID_ANCHOR");
+    must(a&&a.repositoryId===REPO_ID&&a.repository===REPO&&a.component==="updater"&&a.channel==="test"&&typeof a.version==="string"&&/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(a.version)&&a.version.split(".").every(x=>Number.isSafeInteger(Number(x)))&&a.api===1&&isHex(a.buildCommit,40)&&idOk(a.releaseId)&&a.releaseTag==="sam-updater-test-v"+a.version&&validAsset(a.core,CORE_NAME,128*1024)&&validAsset(a.manifest,MANIFEST_NAME,8192)&&a.core.id!==a.manifest.id,"UNBOUND_OR_INVALID_ANCHOR");
     return a;
+  }
+  function newer(a,b){
+    const x=a.version.split(".").map(Number),y=b.version.split(".").map(Number);
+    for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]>y[i];}
+    return false;
   }
   function paths(p){
     const root=p.join(p.documents(),ROOT),j=n=>p.join(root,n);
@@ -96,7 +101,8 @@ const SAM18 = (() => {
     const ctx=Object.freeze({...identity(a),expectedBuild:a.buildCommit,expectedVersion:a.version,nonce:p.nonce()});
     function confirm(h){assertIdentity(h,a,q.program);must(h.healthy===true&&h.nonce===ctx.nonce,"HEALTH_MISMATCH");}
     confirm(await m.health(ctx));
-    confirm(await m.run(ctx));
+    const result=await m.run(ctx);
+    confirm(result);
     exactBytes(p,p.read(q.program),a.core);
     must(equal(json(p,q.metadata),a),"BASELINE_CHANGED");
     if(pending){
@@ -109,19 +115,47 @@ const SAM18 = (() => {
       for(const path of [q.backup,q.backupMeta])if(p.exists(path))p.remove(path);
       p.remove(q.pending);
     }
-    return {status:"ran",version:a.version,buildCommit:a.buildCommit};
+    return {status:"ran",version:a.version,buildCommit:a.buildCommit,request:result.nextUpdater||null};
   }
   async function main(p,anchor=ANCHOR){
     try{
-      const a=checkAnchor(anchor),q=paths(p),current=status(p,a,q);
+      const rescue=checkAnchor(anchor),q=paths(p);
+      // Previously approved installed metadata is the local trust record. The
+      // embedded rescue anchor does not pin normal launches to its version.
+      let a=rescue;
+      if(p.exists(q.root)){
+        must(p.exists(q.owner)&&equal(json(p,q.owner),{owner:OWNER}),"UNOWNED_ROOT");
+        if(p.exists(q.metadata))a=checkAnchor(json(p,q.metadata));
+      }
+      const current=status(p,a,q);
       if(p.exists(q.pending)){
         const j=json(p,q.pending);
         must(j&&j.schema===OWNER&&equal(j.anchor,a)&&Array.isArray(j.previous)&&j.previous.length===2&&j.previous.every(v=>v===null||isHex(v,64))&&current==="valid"&&!p.exists(q.stage),"INTERRUPTED_TRANSACTION_PRESERVED");
-        return await runLocal(p,a,q,j);
+        const result=await runLocal(p,a,q,j);
+        // A pending confirmation may not also request another version.
+        return {status:result.status,version:result.version,buildCommit:result.buildCommit};
       }
       must(!exists(p,[q.stage,q.backup,q.backupMeta]),"ORPHANED_MATERIAL_PRESERVED");
-      if(current==="valid")return await runLocal(p,a,q,null);
+      if(current==="valid"){
+        const result=await runLocal(p,a,q,null);
+        // Reserved protocol for the next round. The only Round A Updater
+        // never produces this request. No second executable is built here.
+        if(result.request){
+          const target=checkAnchor(result.request);
+          must(newer(target,a),"UPDATER_NOT_NEWER");
+          must(target.releaseId!==a.releaseId&&target.core.id!==a.core.id&&target.manifest.id!==a.manifest.id,"UPDATER_ID_REUSED");
+          const base=snapshot(p,q);
+          if(!await p.confirm("Approve exact Updater update",a.version+" → "+target.version+"\nRelease #"+target.releaseId+"\nAsset #"+target.core.id+"\n"+target.core.sha256))return {status:"cancelled"};
+          const code=await fetchExact(p,target);
+          must(status(p,a,q)==="valid","BASELINE_CHANGED");
+          const staged=stage(p,target,q,code,base);
+          await p.notify("Updater staged","Reopen the isolated Bootstrap to confirm.");
+          return staged;
+        }
+        return {status:result.status,version:result.version,buildCommit:result.buildCommit};
+      }
       must(current!=="unknown","UNKNOWN_BASELINE_PRESERVED");
+      must(equal(a,rescue),"NON_ANCHOR_REPAIR_REQUIRES_EXACT_APPROVAL");
       const base=snapshot(p,q);
       if(!await p.confirm("SAM Updater recovery","Isolated Test only\n"+a.version+"\nRelease #"+a.releaseId+"\nAsset #"+a.core.id+"\n"+a.core.sha256+"\n"+current+"\nGet this exact Updater?"))return {status:"cancelled"};
       const code=await fetchExact(p,a);
