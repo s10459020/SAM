@@ -26,7 +26,7 @@ const setup=()=>{const p=platform();return [p,engine(p,catalog)]};
 async function installed(p,e){assert.equal((await e.install("moneywidget","test")).status,"STAGED");assert.equal((await e.confirm("moneywidget","test")).status,"CONFIRMED")}
 (async()=>{
 await test("inherited SHA256",()=>{for(const x of ["","abc","測試", "x".repeat(1000)])assert.equal(sha256Hex(enc(x)),hash(enc(x)))});
-await test("unconfigured production catalog is closed",async()=>{const p=platform(),e=engine(p);assert.equal(e.listApps("official")[0].status,"SOURCE_NOT_CONFIGURED");await assert.rejects(e.install("moneywidget","official"),/SOURCE_NOT_CONFIGURED/);assert.equal(p.writes.length,0)});
+await test("unconfigured production catalog is closed",async()=>{const p=platform(),e=engine(p,[{...catalog[0],repository:null,repositoryId:null}]);assert.equal(e.listApps("official")[0].status,"SOURCE_NOT_CONFIGURED");await assert.rejects(e.install("moneywidget","official"),/SOURCE_NOT_CONFIGURED/);assert.equal(p.writes.length,0)});
 await test("install confirm preserve old scripts and data",async()=>{const [p,e]=setup();await installed(p,e);assert.equal(e.listApps("test")[0].version,"1.0.0");assert.equal(dec(p.read("/docs/SAM.js")),"original");assert.equal(dec(p.read("/docs/OldMoneyWidget.json")),"old-data")});
 await test("cancel is read-only",async()=>{const [p,e]=setup();p.approve=async()=>false;assert.equal((await e.install("moneywidget","test")).status,"CANCELLED");assert.equal(p.writes.length,0);assert(!p.requests.includes(base+"/releases/assets/2"))});
 await test("bad app and channel",async()=>{const [p,e]=setup();await assert.rejects(e.install("../bad","test"));await assert.rejects(e.install("moneywidget","bad"));assert.equal(p.requests.length,0)});
@@ -45,6 +45,47 @@ await test("remove retain data and reinstall",async()=>{const [p,e]=setup();awai
 await test("official and test isolation",async()=>{const [p,e]=setup();await installed(p,e);p.remote=fixture("1.0.0","official").remote;await e.install("moneywidget","official");await e.confirm("moneywidget","official");assert(p.exists("/docs/MoneyWidget.js"));assert(p.exists(entry));assert.equal(e.listApps("test")[0].version,"1.0.0")});
 await test("generated standalone entry syntax and fixed environment",()=>{
  const {managedEntry}=require("../src/r2/sam.js");const a=managedEntry("moneywidget","test"),b=managedEntry("moneywidget","official");new Function(a);new Function(b);assert.notEqual(a,b);assert(a.includes("PENDING_SAFE_STOP"));assert(a.includes("BYTES_HASH"));assert.throws(()=>managedEntry("../bad","test"));assert.throws(()=>managedEntry("moneywidget","other"));
+});
+await test("cooperative no-overwrite admission, collision and cleanup",async()=>{
+ const {withAppLock}=require("../src/r2/sam.js");const f=new Map();let seq=0;global.UUID={string:()=>String(++seq)};
+ const fm={documentsDirectory:()=>"/docs",joinPath:path.posix.join,fileExists:x=>f.has(x),readString:x=>f.get(x),writeString:(x,v)=>f.set(x,v),copy:(a,b)=>{if(f.has(b))throw Error("exists");f.set(b,f.get(a))},remove:x=>f.delete(x)};
+ let gate,entered;const enteredP=new Promise(r=>entered=r),hold=new Promise(r=>gate=r);
+ const a=withAppLock(fm,"moneywidget","test",async check=>{check();entered();await hold;check();return "ok"});await enteredP;
+ await assert.rejects(withAppLock(fm,"moneywidget","test",async()=>assert.fail("second writer")),/APP_BUSY_OR_INTERRUPTED/);
+ assert.equal(await withAppLock(fm,"moneywidget","official",async check=>{check();return 7}),7);
+ gate();assert.equal(await a,"ok");assert.equal(f.size,0);
+ await assert.rejects(withAppLock(fm,"moneywidget","test",async()=>{throw Error("work failure")}),/work failure/);assert.equal(f.size,0);
+ delete global.UUID;
+});
+await test("native adapter actual staged install/update/remove with nonempty opaque data",async()=>{
+ const {native,managedEntry}=require("../src/r2/sam.js");const vm=require("node:vm");
+ const f=fixture(),p=platform(f);let counter=0,healthCalls=0,runCalls=0;
+ // Scriptable surface doubles use the same byte-backed storage as the existing fixture.
+ const data=b=>({getBytes:()=>[...b],toRawString:()=>dec(b)});
+ const fm={documentsDirectory:()=>"/docs",joinPath:path.posix.join,fileExists:p.exists,read:x=>data(p.read(x)),readString:x=>dec(p.read(x)),write:(x,v)=>p.write(x,v.getBytes()),writeString:(x,v)=>p.write(x,enc(v)),createDirectory:p.mkdir,copy:p.copy,remove:p.remove,isDirectory:x=>p.dirs.has(x),listContents:x=>[...p.files.keys(),...p.dirs].filter(y=>path.posix.dirname(y)===x&&y!==x).map(y=>path.posix.basename(y))};
+ const cloud={...fm,documentsDirectory:()=>"/cloud"};p.dirs.add("/cloud");
+ // Read the exact source in a separate context so module.filename is a real candidate Scriptable path.
+ const source=require("node:fs").readFileSync(require.resolve("../src/r2/sam.js"),"utf8");
+ class Req{constructor(u){this.u=u}async load(){const r=await p.request(this.u);this.response={statusCode:r.status,url:r.url};return data(r.bytes)}}
+ class Alert{addAction(){}addCancelAction(){}async presentAlert(){return 0}}
+ const context={module:{filename:"/docs/SAM.js",exports:{}},FileManager:{local:()=>fm,iCloud:()=>cloud},Data:{fromString:s=>data(enc(s)),fromBytes:b=>data(b),fromFile:x=>data(p.read(x))},UUID:{string:()=>String(++counter)},Request:Req,Alert,importModule:x=>{const m=p.load(x);const h=m.health;m.health=c=>{healthCalls++;return h(c)};m.run=async c=>{c.assertLock();runCalls++};return m},console};
+ vm.runInNewContext(source,context);
+ const e=context.module.exports.native(catalog);
+ assert.equal((await e.install("moneywidget","test")).status,"STAGED");
+ assert.equal((await e.confirm("moneywidget","test")).status,"CONFIRMED");
+ const entryBytes=p.read(entry);p.files.set(root+"/data/budget.json",enc("opaque-sentinel"));
+ p.remote=fixture("1.1.0").remote;
+ assert.equal((await e.install("moneywidget","test")).status,"STAGED");
+ assert.equal((await e.confirm("moneywidget","test")).status,"CONFIRMED");
+ assert.deepEqual(p.read(entry),entryBytes);
+ assert.equal(dec(p.read(root+"/data/budget.json")),"opaque-sentinel");
+ // Actual generated entry executes its own identity checks and independent run.
+ await vm.runInNewContext(dec(entryBytes),{...context,config:{runsInWidget:true},args:{},Script:{complete(){}}});
+ assert.equal(runCalls,1);assert(healthCalls>=3);
+ assert.equal((await e.remove("moneywidget","test")).status,"REMOVED_DATA_KEPT");
+ assert(!p.exists(entry));assert.equal(dec(p.read(root+"/data/budget.json")),"opaque-sentinel");
+ assert.equal((await e.install("moneywidget","test")).status,"STAGED");assert.equal((await e.confirm("moneywidget","test")).status,"CONFIRMED");
+ assert.equal(dec(p.read(root+"/data/budget.json")),"opaque-sentinel");assert.equal(dec(p.read("/docs/SAM.js")),"original");
 });
 console.log("S02 PASS",n);
 })().catch(e=>{console.error(e);process.exitCode=1});
