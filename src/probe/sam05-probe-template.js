@@ -28,9 +28,10 @@ function entryMain(params){
   const check=s=>{if(!s||![1,2].includes(s.schema)||!Number.isSafeInteger(s.count)||!Array.isArray(s.opIds))throw Error("invalid state");return s};
   const writeLog=()=>{record.end=now();if(!fm.fileExists(logDir))fm.createDirectory(logDir,true);if(fm.fileExists(eventPath))throw Error("log collision");fm.writeString(eventPath,JSON.stringify(record,null,2))};
   const wait=ms=>new Promise(resolve=>Timer.schedule(ms,false,resolve));
+  const trace=(phase,extra={})=>{const f=j(logDir,invocation+"-"+phase+".json");if(!fm.fileExists(logDir))fm.createDirectory(logDir,true);if(fm.fileExists(f))throw Error("trace collision");fm.writeString(f,JSON.stringify({spec:"1.0.0",runId,caseId:params.caseId,appId:id,invocation,phase,time:now(),...extra}))};
   async function action(a,delay=0,retryId=null){
     const opId=retryId||invocation;record.opId=opId;record.input=a;record.phase="read";
-    const base=check(read());record.before=base;
+    const base=check(read());record.before=base;trace("read",{opId,base,version:runtime.version});
     if(!["inc-v1","dec-v1","retired-v1"].includes(a)||(a==="dec-v1"&&id!=="sam.probe.a")||(a==="retired-v1"&&runtime.version==="0.3.0")){record.status="rejected";return base}
     if(base.schema!==runtime.schema){record.status="rejected-schema";return base}
     if(base.opIds.includes(opId)){record.status="duplicate";return base}
@@ -44,12 +45,12 @@ function entryMain(params){
     const staged=p("state-"+invocation+".next");
     if(fm.fileExists(staged))throw Error("stage collision");
     fm.writeString(staged,JSON.stringify(next));
-    record.phase="staged";
+    record.phase="staged";trace("staged",{opId,next});
     if(JSON.stringify(check(read()))!==JSON.stringify(base)||fm.readString(program)!==programBytes){record.status="rejected-stale";fm.remove(staged);return read()}
     // Synthetic only: keep immutable backup per invocation, never claim atomic replacement.
     const backup=p("state-"+invocation+".before");
     fm.copy(statePath,backup);fm.remove(statePath);fm.move(staged,statePath);
-    record.phase="committed";const observed=check(read());record.after=observed;
+    record.phase="committed";const observed=check(read());trace("committed",{opId,observed});record.after=observed;
     record.status=JSON.stringify(observed)===JSON.stringify(next)?"committed":"unknown";
     return observed;
   }
@@ -60,32 +61,32 @@ function entryMain(params){
       if(root!==j(expected,id)||!["sam.probe.a","sam.probe.b"].includes(id)||!fm.fileExists(j(expected,"owned.json")))throw Error("outside owned synthetic root");
       programBytes=fm.readString(program);runtime=importModule(program);
       if(runtime.appId!==id||!["0.1.0","0.2.0","0.3.0"].includes(runtime.version))throw Error("wrong runtime");
-      record.version=runtime.version;record.schema=runtime.schema;record.programBytes=programBytes.length;
+      record.version=runtime.version;record.schema=runtime.schema;record.programBytes=programBytes.length;record.modulePath=program;
       let state=check(read());record.before=state;
       if(config.runsInWidget){
         const a=args.widgetAction;
-        if(a!=null)state=await action(typeof a==="string"?a:a.id);
+        if(a!=null){const act=typeof a==="string"?a:a.id;if(act==="delay-v1")state=await action("inc-v1",5000);else if(params.caseId==="P16"){record.status="rejected-conservative";record.input=act;}else state=await action(act);}
         const w=new ListWidget();w.addText(id+" · "+runtime.version);w.addText(String(state.count));w.addText(args.widgetParameter||"no parameter");
         w.addText("Probe only");w.refreshAfterDate=new Date(Date.now()+60000);
         // Runtime feature detection. Unsupported native interaction is evidence, not URL fallback.
         const stack=w.addStack();
         const add=(label,actionId)=>{
-          if(typeof stack.addButton==="function"){stack.addButton(label,actionId);return true}
-          if(typeof w.addButton==="function"){w.addButton(label,actionId);return true}
+          if(typeof stack.addButton==="function"){stack.addButton(label,{id:actionId});return true}
+          if(typeof w.addButton==="function"){w.addButton(label,{id:actionId});return true}
           return false;
         };
-        record.nativeButton=add("+1","inc-v1");if(id==="sam.probe.a")add("-1","dec-v1");
-        if(runtime.version==="0.1.0")add("old","retired-v1");
+        record.nativeButton=add("+1","inc-v1");if(typeof w.addRefreshButton==="function")w.addRefreshButton("Refresh");if(id==="sam.probe.a")add("-1","dec-v1");
+        if(runtime.version==="0.1.0")add("old","retired-v1");if(["P10","P13"].includes(params.caseId))add("Delay +1","delay-v1");
         if(!record.nativeButton)w.addText("Native button unavailable");
         record.refreshAfter=w.refreshAfterDate.toISOString();Script.setWidget(w);
       }else{
         const a=new Alert();a.title=id+" "+runtime.version;a.message="Count "+state.count;
         const choices=["inc-v1","dec-v1","retired-v1","unknown","delayed inc 5s","wait 1s","wait 3s","wait 5s","retry fixed op","observe only"];
         choices.forEach(x=>a.addAction(x));a.addCancelAction("Cancel");const n=await a.presentSheet();
-        if(n>=0&&n<4)state=await action(choices[n]);
-        if(n===4)state=await action("inc-v1",5000);
+        if(n>=0&&n<4){if(params.caseId==="P16"){record.status="rejected-conservative";record.input=choices[n]}else state=await action(choices[n]);}
+        if(n===4){if(params.caseId==="P16")record.status="rejected-conservative";else state=await action("inc-v1",5000);}
         if(n>=5&&n<=7){record.phase="bounded wait";await wait([1000,3000,5000][n-5]);record.status="completed";}
-        if(n===8)state=await action("inc-v1",0,"retry-fixed-"+runId);
+        if(n===8){if(params.caseId==="P16")record.status="rejected-conservative";else state=await action("inc-v1",0,"retry-fixed-"+runId);}
         const out=new Alert();out.title=record.status;out.message=JSON.stringify({before:record.before,after:state,opId:record.opId});out.addAction("OK");await out.presentAlert();
       }
       record.after=state;
@@ -126,10 +127,67 @@ function createProbe(fm,testRoot,options={}){
    for(const p of [backup,oldState,journal])if(exists(p))fm.remove(p);
    return {id,version,entry,before,after,entryUnchanged:fm.readString(entry)===body};
  }
- function remove(r,id,clear=false){const {path,entry,m}=paths(r,id);must(m.entries[id],"not owned");if(exists(entry)){must(fm.readString(entry)===m.entries[id],"entry changed");fm.remove(entry)}const pg=join(path,"program.js");if(exists(pg))fm.remove(pg);if(clear){const st=join(path,"state.json");if(exists(st))fm.remove(st)}return {id,clear}}
+ function remove(r,id,clear=false){const {path,entry,m}=paths(r,id);must(m.entries[id],"not owned");must(!exists(join(path,"transaction.json")),"pending transaction; stop");if(exists(entry)){must(fm.readString(entry)===m.entries[id],"entry changed");fm.remove(entry)}const pg=join(path,"program.js");if(exists(pg))fm.remove(pg);if(clear){const st=join(path,"state.json");if(exists(st))fm.remove(st)}return {id,clear}}
  function report(r){const {path,m}=owned(r);const apps=APP_IDS.map(id=>{const p=paths(r,id),st=join(p.path,"state.json"),pg=join(p.path,"program.js"),ev=join(p.path,"events");return {id,entryExists:exists(p.entry),entry:p.entry,program:exists(pg)?fm.readString(pg):null,state:exists(st)?read(st):null,events:exists(ev)?fm.listContents(ev).filter(x=>/^[a-z0-9-]+\.json$/.test(x)).map(x=>read(join(ev,x))):[]}});return {info:PROBE_INFO,run:m,apps}}
  function cleanup(r){const {path,m}=owned(r);for(const id of APP_IDS){const p=paths(r,id);if(m.entries[id]&&exists(p.entry))must(fm.readString(p.entry)===m.entries[id],"entry changed; cleanup stopped")}for(const id of APP_IDS){const p=paths(r,id);if(m.entries[id]&&exists(p.entry))fm.remove(p.entry)}fm.remove(path)}
- return {create,install,remove,report,cleanup,base,owned,paths};
+
+ function caseTools(r){
+   const {path,m}=owned(r),caseId=m.caseId;
+   const testDir=join(path,"diagnostics-"+token());must(!exists(testDir),"diagnostic collision");mkdir(testDir);
+   const out={caseId,runId:r,scope:"real local file API; synthetic fixtures",start:new Date().toISOString(),observations:[]};
+   const add=(name,result)=>out.observations.push({name,result});
+   const attempt=(name,fn)=>{try{add(name,fn())}catch(e){add(name,{error:String(e)})}};
+   if(caseId==="P02"){
+     // Separate controlled collision run, never overwrite the actual run entries.
+     const collision=create("P02");const q=paths(collision,APP_IDS[0]);must(!exists(q.entry),"unexpected collision");
+     fm.writeString(q.entry,"// synthetic collision sentinel "+collision);
+     const original=fm.readString(q.entry);
+     attempt("unowned collision",()=>install(collision,APP_IDS[0]));
+     add("sentinel unchanged",fm.readString(q.entry)===original);
+     must(fm.readString(q.entry)===original,"sentinel changed");
+     fm.remove(q.entry);cleanup(collision);
+     attempt("path traversal rejected",()=>paths(r,"../outside"));
+     attempt("absolute path rejected",()=>paths(r,"/outside"));
+   }
+   if(caseId==="P03"){
+     for(const id of APP_IDS)for(const v of VERSIONS){const dir=join(testDir,id,v);mkdir(dir);const pg=join(dir,"same.js"),idx=join(dir,"index.js");const body=makeRuntime(id,v);fm.writeString(pg,body);fm.writeString(idx,body);
+       if(options.importer){attempt(id+" "+v+" absolute",()=>options.importer(pg));attempt(id+" "+v+" index",()=>options.importer(dir));}
+       else add(id+" "+v,"importer unavailable");
+     }
+     add("name-only import","Not attempted for external roots; no unowned import. Absolute and directory fixtures only.");
+   }
+   if(caseId==="P11"){
+     const a=join(testDir,"copy-a"),b=join(testDir,"copy-b");fm.writeString(a,"A");fm.writeString(b,"B");attempt("copy existing destination",()=>{fm.copy(a,b);return fm.readString(b)});add("copy final",fm.readString(b));
+     if(options.keychain){const key="SAMProbe-"+r+"-"+token();must(!options.keychain.contains(key),"key collision");try{options.keychain.set(key,"writer-a");options.keychain.set(key,"writer-b");add("keychain sequential overwrite",options.keychain.get(key))}finally{if(options.keychain.contains(key))options.keychain.remove(key)}}
+     const old={owner:"A",expires:1},next={owner:"B",expires:3};add("expired lease counterexample",{old,next,staleWriterHasNoFence:true,scope:"model only"});
+   }
+   if(caseId==="P12"){
+     for(const phase of ["download","verify","stage","backup","promote","confirm"]){
+       for(let n=0;n<3;n++){
+         const dir=join(testDir,phase+"-"+n);mkdir(dir);
+         const live=join(dir,"live.json"),stage=join(dir,"stage.json"),backup=join(dir,"backup.json");
+         const prior=initial(APP_IDS[0]),candidate=applyEvent(prior,APP_IDS[0],"0.1.0","inc-v1","fault-000001").state;write(live,prior);
+         let injected=false;try{
+           if(phase==="download"){fm.writeString(stage,'{"schema":1');throw Error("truncated fake download")}
+           if(phase==="verify"){write(stage,candidate);throw Error("synthetic digest mismatch")}
+           write(stage,candidate);if(phase==="stage")throw Error("injected stage interruption");
+           fm.copy(live,backup);if(phase==="backup")throw Error("injected backup interruption");
+           fm.remove(live);if(phase==="promote")throw Error("injected promotion interruption");
+           fm.move(stage,live);if(phase==="confirm")throw Error("injected confirmation interruption");
+         }catch(e){injected=true;add(phase+"-"+n,{error:String(e),liveExists:exists(live),backupExists:exists(backup),stageExists:exists(stage)})}
+         must(injected,"fault not injected");
+         if(!exists(live)&&exists(backup))fm.copy(backup,live);
+         const recovered=validateState(read(live));add("readback "+phase+"-"+n,recovered);
+       }
+     }
+     attempt("incompatible schema",()=>migrate({schema:2,count:3,opIds:[]},"0.1.0",APP_IDS[0]));
+     attempt("truncated state",()=>JSON.parse('{"schema":'));
+   }
+   if(caseId==="P15"){add("initial app state",report(r).apps.map(x=>({id:x.id,state:x.state})))}
+   if(caseId==="P16"){add("conservative policy","All mutation events refused in this case. Normal render and state observation allowed; no proven exclusive writer.");}
+   out.end=new Date().toISOString();write(join(testDir,"result.json"),out);return out;
+ }
+ return {create,install,remove,report,cleanup,base,owned,paths,caseTools};
 }
 function simulated(caseId){
  // Independent deterministic fault fixtures, distinct from real phone execution.
@@ -151,7 +209,7 @@ async function notify(title,message){const a=new Alert();a.title=title;a.message
 async function run(context){
  const fm=FileManager.local(),root=fm.joinPath(fm.joinPath(fm.documentsDirectory(),"SAM"),"test");
  must(context&&context.environment==="test"&&context.environmentRoot===root,"Test only");
- const p=createProbe(fm,root),menu=["New P01–P16 run","Open existing run","Manager version / remote update","Environment evidence"];
+ const p=createProbe(fm,root,{importer:importModule,keychain:Keychain}),menu=["New P01–P16 run","Open existing run","Manager version / remote update","Environment evidence"];
  const n=await choose("SAM Probe "+PROBE_INFO.manager,PROBE_INFO.version+" · Test only",menu);
  if(n===2){const choice=await choose("Manager "+PROBE_INFO.manager,"M1 A; M2 A/B; M3 B (installed A retained). Select exact next probe release.",["Select remote version","Check update","Reinstall current"]);if(choice>=0){const adapter=SAMUpdate.createScriptablePlatform();try{const res=await manageUpdate(adapter,["select","update","reinstall"][choice]);await notify("Manager update",JSON.stringify(res)+"\nRerun existing SAM to confirm.")}catch(e){await notify("Safe stop",String(e))}}return}
  if(n===3){const data={device:Device.model(),iOS:Device.systemVersion(),battery:Device.batteryLevel(),script:Script.name(),moduleFilename:module.filename,localDocuments:fm.documentsDirectory(),localLibrary:fm.libraryDirectory(),scriptable:"unknown",iCloud:"unknown"};try{const cloud=FileManager.iCloud();data.cloudDocuments=cloud.documentsDirectory();data.cloudLibrary=cloud.libraryDirectory()}catch(e){data.cloudError=String(e)}await notify("P01 environment",JSON.stringify(data,null,2));return}
@@ -160,11 +218,13 @@ async function run(context){
  if(n===0){const i=await choose("New synthetic run","Choose case; each has independent fixture.",CASES);if(i<0)return;r=p.create(CASES[i])}
  else{if(!fm.fileExists(p.base)){await notify("No runs","Create one first");return}const runs=fm.listContents(p.base).filter(validToken).filter(x=>{try{p.owned(x);return true}catch(_){return false}});if(!runs.length)return;const i=await choose("Existing runs","Select exact run",runs.map(x=>p.owned(x).m.caseId+" "+x));if(i<0)return;r=runs[i]}
  const info=p.owned(r).m;
- const actions=["Install / update A","Install / update B","Show / copy evidence","Run synthetic comparison","Remove A keep data","Remove A clear data","Cleanup this run"];
+ const actions=["Install / update A","Install / update B","Show / copy evidence","Run synthetic comparison","Remove A keep data","Remove A clear data","Cleanup this run","Run local diagnostic fixtures","Temporarily remove Test manager Core"];
  const a=await choose(info.caseId+" "+r,"A/B independent entries; never use real apps. M"+PROBE_INFO.manager,actions);
  if(a===0||a===1){const id=APP_IDS[a];must(!(PROBE_INFO.manager==="M1"&&id===APP_IDS[1]&&info.caseId==="P14"),"B not in M1 list");must(!(PROBE_INFO.manager==="M3"&&id===APP_IDS[0]&&info.caseId==="P14"),"A removed from M3 list; installed state retained");const i=await choose("Version "+id,"Explicit fixture selection",VERSIONS);if(i>=0){try{const result=p.install(r,id,VERSIONS[i]);await notify("Installed fixture",JSON.stringify(result,null,2))}catch(e){await notify("Safe stop",String(e))}}}
  if(a===2){const report=p.report(r);const summary=JSON.stringify(report,null,2);Pasteboard.copyString(summary);await notify("Evidence copied","Synthetic evidence only. Inspect/redact private path components before sharing.\n"+summary.slice(0,1200))}
  if(a===3){const data=simulated(info.caseId);const file=fm.joinPath(p.owned(r).path,"simulation-"+token()+".json");fm.writeString(file,JSON.stringify(data,null,2));await notify("Simulation only",JSON.stringify(data).slice(0,1200))}
+ if(a===7){const res=p.caseTools(r);await notify("Local diagnostics",JSON.stringify(res).slice(0,1200))}
+ if(a===8){must(info.caseId==="P06","Only P06");const c=await choose("Temporarily remove Test Core","Independent A/B must keep running. Restore via existing Bootstrap rescue; no real data.",["Confirm"]);if(c===0){const adapter=SAMUpdate.createScriptablePlatform(),current=SAMUpdate.inspectInstalled(adapter,"test");must(current.status==="valid"&&current.metadata.version===PROBE_INFO.version&&!adapter.exists(current.paths.journal),"not confirmed probe core");adapter.remove(current.paths.core);await notify("Test Core removed","Operate existing A/B independently; recover this exact probe via Bootstrap afterwards.")}}
  if(a===4||a===5||a===6){const c=await choose("Confirm isolated removal","Only this owned synthetic run. "+(a===5?"Delete A current data.":a===6?"Delete all run evidence after saving.":"Keep A state."),["Confirm"]);if(c===0){if(a===6)p.cleanup(r);else p.remove(r,APP_IDS[0],a===5);await notify("Done","Synthetic scope only")}}
 }
 module.exports=Object.freeze({info:PROBE_INFO,run,createProbe,initial,migrate,validateState,applyEvent,makeRuntime,entrySource,simulated,CASES});
