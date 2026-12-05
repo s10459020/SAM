@@ -1,102 +1,111 @@
-name: SAM-18A approved publication
+name: SAM-18A bound Bootstrap read-only audit
 on:
   push:
     branches: [develop]
     paths: [.github/workflows/sam18a-publication.yml]
 permissions:
-  contents: write
-concurrency:
-  group: sam18a-approved-publication
-  cancel-in-progress: false
+  contents: read
 jobs:
-  publish:
+  audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: s10459020/SAM
-      TARGET: c86847fe7375358953fd0e848cde6124d746b713
+    timeout-minutes: 7
     steps:
-      - name: Exact preflight, draft verification, and public readback
+      - name: Bind exact approved anchor and exercise actual public API
         run: |
           set -euo pipefail
           git clone https://github.com/s10459020/SAM.git candidate
           cd candidate
-          git checkout --detach "$TARGET"
-          test "$(git rev-parse HEAD)" = "$TARGET"
-          test "$(gh api repos/s10459020/SAM --jq '.id')" = 1483096369
+          git checkout --detach c86847fe7375358953fd0e848cde6124d746b713
           python3 scripts/build_sam18a.py
           sha256sum -c <<'HASHES'
-          046737f9e5398bcaa0bdf9fbb2ba1a4ee58243c8ecd8c0b328c78e3a673a2e94  src/bootstrap/sam-bootstrap.js
           79231b2b623853c9b149efcc6d63762c517a2661f5fc89f053addb86ef4eb3f3  artifacts/sam-18/round-a/sam-updater-test.js
           70bc128b0cc80f3ced7d18dcb6968888243d84008a115a315734f77d040bd60c  artifacts/sam-18/round-a/sam-updater-test.manifest.json
           ae00fa7ecc1980722e1f363f80871d3e8df5f5f82196e02638ae94e2001c3ffc  artifacts/sam-18/round-a/sam-bootstrap-a.UNBOUND.js
           HASHES
-          git ls-remote origin refs/heads/main > "$RUNNER_TEMP/main.before"
-          gh api repos/s10459020/SAM/releases --paginate > "$RUNNER_TEMP/releases.before"
-          for v in 0.1.0; do
-            tag="sam-updater-test-v$v"
-            dir="artifacts/sam-18/round-a"
-            test "$(wc -c < "$dir/sam-updater-test.js")" = 1110
-            test "$(wc -c < "$dir/sam-updater-test.manifest.json")" = 440
-            jq -e --arg tag "$tag" --arg v "$v" --arg target "$TARGET" '.releaseTag == $tag and .version == $v and .buildCommit == $target and .channel == "test" and .component == "updater" and .api == 1 and .bootstrapApi.min == 1 and .bootstrapApi.maxExclusive == 2' "$dir/sam-updater-test.manifest.json"
-            test -z "$(git ls-remote --tags origin "refs/tags/$tag")"
-            jq -s -e --arg tag "$tag" 'add | all(.tag_name != $tag)' "$RUNNER_TEMP/releases.before" >/dev/null
-          done
-          echo 'PREFLIGHT PASS'
-          for v in 0.1.0; do
-            tag="sam-updater-test-v$v"
-            dir="artifacts/sam-18/round-a"
-            # Capture ID directly from create API; no dependence on release-list propagation.
-            gh api -X POST repos/s10459020/SAM/releases -f tag_name="$tag" -f target_commitish="$TARGET" -f name="SAM isolated Updater Test $v" -f body="Approved synthetic SAM-18A test only. Not an official stable release. Source $TARGET. No license granted by publication." -F draft=true -F prerelease=true -f make_latest=false > "$RUNNER_TEMP/create-$v.json"
-            rid=$(jq -er .id "$RUNNER_TEMP/create-$v.json")
-            jq -e --arg tag "$tag" --arg target "$TARGET" '.draft == true and .prerelease == true and .tag_name == $tag and .target_commitish == $target' "$RUNNER_TEMP/create-$v.json" >/dev/null
-            echo "DRAFT CREATED $tag $rid"
-            for file in sam-updater-test.js sam-updater-test.manifest.json; do
-              # Upload only known bytes to this new release ID.
-              gh api -X POST -H 'Content-Type: application/octet-stream' "https://uploads.github.com/repos/s10459020/SAM/releases/$rid/assets?name=$file" --input "$dir/$file" > "$RUNNER_TEMP/asset-$v-$file.json"
-              aid=$(jq -er .id "$RUNNER_TEMP/asset-$v-$file.json")
-              echo "ASSET CREATED $tag $file $aid"
-            done
-          done
-          for v in 0.1.0; do
-            tag="sam-updater-test-v$v"
-            dir="artifacts/sam-18/round-a"
-            rid=$(jq -er .id "$RUNNER_TEMP/create-$v.json")
-            gh api "repos/s10459020/SAM/releases/$rid" > draft.json
-            jq -e --arg tag "$tag" --arg target "$TARGET" '.draft == true and .prerelease == true and .tag_name == $tag and .target_commitish == $target and (.assets|length)==2' draft.json
-            for file in sam-updater-test.js sam-updater-test.manifest.json; do
-              aid=$(jq -er --arg file "$file" '.assets[]|select(.name==$file)|.id' draft.json)
-              test "$aid" = "$(jq -er .id "$RUNNER_TEMP/asset-$v-$file.json")"
-              gh api -H 'Accept: application/octet-stream' "repos/s10459020/SAM/releases/assets/$aid" > readback
-              cmp "$dir/$file" readback
-              echo "DRAFT VERIFIED $tag $file $rid $aid"
-            done
-          done
-          echo 'ALL DRAFTS VERIFIED'
-          for v in 0.1.0; do
-            tag="sam-updater-test-v$v"
-            dir="artifacts/sam-18/round-a"
-            rid=$(jq -er .id "$RUNNER_TEMP/create-$v.json")
-            gh api -X PATCH "repos/s10459020/SAM/releases/$rid" -F draft=false -F prerelease=true -f make_latest=false --jq '{id,tag_name,draft,prerelease}'
-            test "$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)" = "$TARGET"
-            curl --fail --silent --show-error --retry 3 "https://api.github.com/repos/s10459020/SAM/releases/tags/$tag" > release.json
-            jq -e --arg tag "$tag" --argjson rid "$rid" '.id == $rid and .draft == false and .prerelease == true and .tag_name == $tag and (.assets|length)==2' release.json
-            jq '{id,tag_name,draft,prerelease,html_url,assets:[.assets[]|{id,name,size,digest,browser_download_url}]}' release.json
-            for file in sam-updater-test.js sam-updater-test.manifest.json; do
-              url=$(jq -er --arg file "$file" '.assets[]|select(.name==$file)|.browser_download_url' release.json)
-              aid=$(jq -er --arg file "$file" '.assets[]|select(.name==$file)|.id' release.json)
-              digest=$(sha256sum "$dir/$file" | cut -d' ' -f1)
-              size=$(wc -c < "$dir/$file")
-              jq -e --arg file "$file" --arg digest "sha256:$digest" --argjson size "$size" '.assets[]|select(.name==$file)|.size==$size and .digest==$digest' release.json
-              test "$url" = "https://github.com/s10459020/SAM/releases/download/$tag/$file"
-              curl --fail --silent --show-error --location --retry 3 "$url" -o readback
-              cmp "$dir/$file" readback
-              curl --fail --silent --show-error --location --retry 3 -H 'Accept: application/octet-stream' -H 'X-GitHub-Api-Version: 2026-03-10' "https://api.github.com/repos/s10459020/SAM/releases/assets/$aid" -o readback-api
-              cmp "$dir/$file" readback-api
-              echo "ANONYMOUS PASS $tag $file $rid $aid $size $digest"
-            done
-          done
-          git ls-remote origin refs/heads/main > "$RUNNER_TEMP/main.after"
-          cmp "$RUNNER_TEMP/main.before" "$RUNNER_TEMP/main.after"
-          echo 'PUBLIC READBACK PASS'
+          node tests/sam18a.test.js
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib,json
+          d=Path("artifacts/sam-18/round-a")
+          a={"repositoryId":1483096369,"repository":"s10459020/SAM","component":"updater","channel":"test","version":"0.1.0","api":1,"buildCommit":"c86847fe7375358953fd0e848cde6124d746b713","releaseId":469928078,"releaseTag":"sam-updater-test-v0.1.0","core":{"id":834794714,"name":"sam-updater-test.js","bytes":1110,"sha256":"79231b2b623853c9b149efcc6d63762c517a2661f5fc89f053addb86ef4eb3f3"},"manifest":{"id":834794751,"name":"sam-updater-test.manifest.json","bytes":440,"sha256":"70bc128b0cc80f3ced7d18dcb6968888243d84008a115a315734f77d040bd60c"}}
+          src=(d/"sam-bootstrap-a.UNBOUND.js").read_text()
+          marker="const ANCHOR = null; // __ANCHOR_BINDING__ — bind only after approved public readback"
+          assert src.count(marker)==1
+          bound=src.replace(marker,"const ANCHOR = "+json.dumps(a,separators=(",",":"),ensure_ascii=False)+"; // Exact approved public readback anchor")
+          out=Path("../bound");out.mkdir()
+          (out/"sam-bootstrap-a.js").write_bytes(bound.encode())
+          (out/"anchor.json").write_bytes((json.dumps(a,indent=2)+"\n").encode())
+          print("BOUND_BOOTSTRAP",len(bound.encode()),hashlib.sha256(bound.encode()).hexdigest())
+          print("ANCHOR",json.dumps(a,separators=(",",":")))
+          PY
+          cp ../bound/sam-bootstrap-a.js /tmp/sam18-bound.mjs
+          node --check /tmp/sam18-bound.mjs
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import crypto from 'node:crypto';
+          import assert from 'node:assert/strict';
+          import path from 'node:path';
+          const source=fs.readFileSync('../bound/sam-bootstrap-a.js','utf8');
+          const anchor=JSON.parse(fs.readFileSync('../bound/anchor.json'));
+          const d='artifacts/sam-18/round-a/';
+          const enc=s=>[...Buffer.from(s)], dec=b=>Buffer.from(b).toString('utf8');
+          globalThis.FileManager={local:()=>({})}; // exercise reused hash via native adapter, not actual mobile I/O
+          const B=(await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport default SAM18;').toString('base64'))).default;
+          const hash=B.native().hash;
+          for(const b of [enc('abc'),[],[...fs.readFileSync(d+anchor.core.name)],[...fs.readFileSync(d+anchor.manifest.name)]]){
+            assert.equal(hash(b),crypto.createHash('sha256').update(Buffer.from(b)).digest('hex'));
+          }
+          const files=new Map([['/docs/SAM/test/core.js',enc('OLD CORE')],['/docs/SAM/official/core.js',enc('OFFICIAL')],['/docs/MoneyWidget/data.json',enc('APP DATA')]]),dirs=new Set(['/docs']);
+          const calls=[],writes=[],notices=[],alerts=[];
+          const owned=p=>assert(p.startsWith('/docs/SAM3-RoundA-test/'),'unexpected write '+p);
+          let approve=false,offline=false;
+          const p={documents:()=>'/docs',join:(a,b)=>path.posix.join(a,b),exists:x=>files.has(x)||dirs.has(x),
+            read:x=>{assert(files.has(x));return [...files.get(x)]},write:(x,b)=>{owned(x);writes.push(x);files.set(x,[...b])},encode:enc,decode:dec,hash,
+            mkdir:x=>{assert.equal(x,'/docs/SAM3-RoundA-test');writes.push(x);dirs.add(x)},copy:(x,y)=>{owned(y);writes.push(y);files.set(y,p.read(x))},move:(x,y)=>{owned(y);writes.push(y);files.set(y,p.read(x));files.delete(x)},remove:x=>{owned(x);writes.push(x);files.delete(x)},
+            compile:s=>new Function('module','exports',s),
+            load:x=>{const mod={filename:x,exports:{}};class Alert{addAction(){}async presentAlert(){alerts.push(this.title);return 0;}}new Function('module','exports','Alert',dec(p.read(x)))(mod,mod.exports,Alert);return mod.exports},
+            nonce:()=>crypto.randomUUID(),confirm:async()=>approve,notify:async(t,m)=>notices.push({t,m}),
+            request:async(url,headers)=>{
+              assert(!offline,'unexpected network when offline');
+              calls.push(url);
+              assert(!headers.Authorization);
+              for(let i=0;i<6;i++){
+                assert(B.allowedUrl(url),'redirect denied');
+                const res=await fetch(url,{headers:{'User-Agent':'SAM18-Audit',...headers},redirect:'manual',signal:AbortSignal.timeout(30000)});
+                if([301,302,303,307,308].includes(res.status)){url=new URL(res.headers.get('location'),url).href;continue;}
+                const bytes=[...new Uint8Array(await res.arrayBuffer())];
+                console.log('REMOTE',res.status,new URL(url).origin+new URL(url).pathname,'bytes',bytes.length,'remaining',res.headers.get('x-ratelimit-remaining'));
+                return {status:res.status,url,bytes};
+              }throw Error('redirect limit');
+            }
+          };
+          const q=B.paths(p);
+          function snapshot(){return JSON.stringify([[...files],[...dirs]])}
+          function expectStatus(r,s){assert.equal(r.status,s,JSON.stringify(r));}
+          let before=snapshot();
+          expectStatus(await B.main(p),'cancelled');assert.equal(snapshot(),before);assert.equal(calls.length,0);assert.equal(writes.length,0);
+          console.log('BOUND_DEFAULT CANCEL PASS');
+          approve=true;
+          expectStatus(await B.main(p),'staged');assert.equal(calls.length,4);
+          assert.deepEqual(p.read(q.program),[...fs.readFileSync(d+anchor.core.name)]);
+          assert.deepEqual(JSON.parse(dec(p.read(q.metadata))),anchor);
+          assert(p.exists(q.pending));
+          expectStatus(await B.main(p),'ran');assert(!p.exists(q.pending));assert.equal(alerts.at(-1),'SAM Updater 0.1.0');assert.equal(calls.length,4);
+          console.log('BOUND_DEFAULT REAL INSTALL AND RUNTIME HEALTH PASS');
+          offline=true;before=snapshot();const w=writes.length;
+          expectStatus(await B.main(p),'ran');assert.equal(snapshot(),before);assert.equal(writes.length,w);assert.equal(calls.length,4);
+          console.log('BOUND_DEFAULT OFFLINE ZERO REQUEST PASS');
+          offline=false;files.set(q.program,enc('damaged'));approve=false;before=snapshot();
+          expectStatus(await B.main(p),'cancelled');assert.equal(snapshot(),before);assert.equal(calls.length,4);
+          approve=true;
+          expectStatus(await B.main(p),'staged');assert.equal(calls.length,8);assert.equal(dec(p.read(q.backup)),'damaged');
+          expectStatus(await B.main(p),'ran');assert(!p.exists(q.backup));assert(!p.exists(q.backupMeta));assert(!p.exists(q.pending));assert.equal(calls.length,8);
+          assert.equal(dec(p.read('/docs/SAM/test/core.js')),'OLD CORE');assert.equal(dec(p.read('/docs/SAM/official/core.js')),'OFFICIAL');assert.equal(dec(p.read('/docs/MoneyWidget/data.json')),'APP DATA');
+          console.log('BOUND_DEFAULT REAL RESCUE AND ISOLATION PASS; 8 logical requests');
+          JS
+          echo 'BOUND AUDIT PASS'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sam18a-bound-bootstrap
+          path: bound/
+          if-no-files-found: error
