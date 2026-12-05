@@ -1,6 +1,6 @@
 // SAM-05 original synthetic probes; no personal data, no network in App fixtures.
 // Build prepends the previously verified SAM-14 update engine.
-const PROBE_INFO = Object.freeze({version:"__PROBE_VERSION__",manager:"__MANAGER__",spec:"1.0.0"});
+const PROBE_INFO = Object.freeze({version:"__PROBE_VERSION__",manager:"__MANAGER__",managerVersion:"__MANAGER_VERSION__",spec:"1.0.0"});
 const APP_IDS = ["sam.probe.a","sam.probe.b"];
 const VERSIONS = ["0.1.0","0.2.0","0.3.0"];
 const CASES = Array.from({length:16},(_,i)=>"P"+String(i+1).padStart(2,"0"));
@@ -14,7 +14,7 @@ function delta(id,version,action){if(action==="inc-v1")return 1;if(id===APP_IDS[
 function applyEvent(state,id,version,action,opId){must(validToken(opId),"bad opId");const x=migrate(state,version,id);if(x.opIds.includes(opId))return {state:x,status:"duplicate"};const count=x.count+delta(id,version,action);must(Number.isSafeInteger(count),"overflow");return {state:{...x,count,opIds:[...x.opIds,opId]},status:"committed"}}
 function makeRuntime(id,version){
   // Separate program identity, fixed module target. Actual Entry performs I/O.
-  return "module.exports = "+JSON.stringify({appId:id,version,schema:id===APP_IDS[0]&&version==="0.3.0"?2:1})+";\n";
+  return "module.exports = "+JSON.stringify({appId:id,version,schema:id===APP_IDS[0]&&version==="0.3.0"?2:1})+";\nmodule.exports.moduleFilename=module.filename||null;\n";
 }
 function entryMain(params){
   // This function is serialized as a self-contained Scriptable entry fixture.
@@ -59,13 +59,13 @@ function entryMain(params){
     try{
       const expected=j(j(j(j(fm.documentsDirectory(),"SAM"),"test"),"probe-runs"),runId);
       if(root!==j(expected,id)||!["sam.probe.a","sam.probe.b"].includes(id)||!fm.fileExists(j(expected,"owned.json")))throw Error("outside owned synthetic root");
-      programBytes=fm.readString(program);runtime=importModule(program);
+      programBytes=fm.readString(program);const allowed=["0.1.0","0.2.0","0.3.0"].map(version=>"module.exports = "+JSON.stringify({appId:id,version,schema:id==="sam.probe.a"&&version==="0.3.0"?2:1})+";\nmodule.exports.moduleFilename=module.filename||null;\n");if(!allowed.includes(programBytes))throw Error("untrusted fixture bytes");runtime=importModule(program);
       if(runtime.appId!==id||!["0.1.0","0.2.0","0.3.0"].includes(runtime.version))throw Error("wrong runtime");
-      record.version=runtime.version;record.schema=runtime.schema;record.programBytes=programBytes.length;record.modulePath=program;
+      record.version=runtime.version;record.schema=runtime.schema;record.programBytes=programBytes.length;record.modulePath=program;record.loadedModuleFilename=runtime.moduleFilename;
       let state=check(read());record.before=state;
       if(config.runsInWidget){
         const a=args.widgetAction;
-        if(a!=null){const act=typeof a==="string"?a:a.id;if(act==="delay-v1")state=await action("inc-v1",5000);else if(params.caseId==="P16"){record.status="rejected-conservative";record.input=act;}else state=await action(act);}
+        if(a!=null){const act=typeof a==="string"?a:a.id;if(params.caseId==="P16"){record.status="rejected-conservative";record.input=act;}else if(act==="delay-v1")state=await action("inc-v1",5000);else state=await action(act);}
         const w=new ListWidget();w.addText(id+" · "+runtime.version);w.addText(String(state.count));w.addText(args.widgetParameter||"no parameter");
         w.addText("Probe only");w.refreshAfterDate=new Date(Date.now()+60000);
         // Runtime feature detection. Unsupported native interaction is evidence, not URL fallback.
@@ -128,7 +128,7 @@ function createProbe(fm,testRoot,options={}){
    return {id,version,entry,before,after,entryUnchanged:fm.readString(entry)===body};
  }
  function remove(r,id,clear=false){const {path,entry,m}=paths(r,id);must(m.entries[id],"not owned");must(!exists(join(path,"transaction.json")),"pending transaction; stop");if(exists(entry)){must(fm.readString(entry)===m.entries[id],"entry changed");fm.remove(entry)}const pg=join(path,"program.js");if(exists(pg))fm.remove(pg);if(clear){const st=join(path,"state.json");if(exists(st))fm.remove(st)}return {id,clear}}
- function report(r){const {path,m}=owned(r);const apps=APP_IDS.map(id=>{const p=paths(r,id),st=join(p.path,"state.json"),pg=join(p.path,"program.js"),ev=join(p.path,"events");return {id,entryExists:exists(p.entry),entry:p.entry,program:exists(pg)?fm.readString(pg):null,state:exists(st)?read(st):null,events:exists(ev)?fm.listContents(ev).filter(x=>/^[a-z0-9-]+\.json$/.test(x)).map(x=>read(join(ev,x))):[]}});return {info:PROBE_INFO,run:m,apps}}
+ function report(r){const {path,m}=owned(r);const apps=APP_IDS.map(id=>{const p=paths(r,id),st=join(p.path,"state.json"),pg=join(p.path,"program.js"),ev=join(p.path,"events");return {id,entryExists:exists(p.entry),entry:p.entry,program:exists(pg)?fm.readString(pg):null,state:exists(st)?read(st):null,events:exists(ev)?fm.listContents(ev).filter(x=>/^[a-z0-9-]+\.json$/.test(x)).map(x=>read(join(ev,x))):[]}});const diagnostics=fm.listContents(path).filter(x=>/^diagnostics-[a-z0-9-]+$/.test(x)).map(x=>join(path,x,"result.json")).filter(exists).map(read);const simulations=fm.listContents(path).filter(x=>/^simulation-[a-z0-9-]+\.json$/.test(x)).map(x=>read(join(path,x)));return {info:PROBE_INFO,run:{...m,entries:Object.keys(m.entries)},apps,diagnostics,simulations}}
  function cleanup(r){const {path,m}=owned(r);for(const id of APP_IDS){const p=paths(r,id);if(m.entries[id]&&exists(p.entry))must(fm.readString(p.entry)===m.entries[id],"entry changed; cleanup stopped")}for(const id of APP_IDS){const p=paths(r,id);if(m.entries[id]&&exists(p.entry))fm.remove(p.entry)}fm.remove(path)}
 
  function caseTools(r){
@@ -221,7 +221,7 @@ async function run(context){
  const actions=["Install / update A","Install / update B","Show / copy evidence","Run synthetic comparison","Remove A keep data","Remove A clear data","Cleanup this run","Run local diagnostic fixtures","Temporarily remove Test manager Core"];
  const a=await choose(info.caseId+" "+r,"A/B independent entries; never use real apps. M"+PROBE_INFO.manager,actions);
  if(a===0||a===1){const id=APP_IDS[a];must(!(PROBE_INFO.manager==="M1"&&id===APP_IDS[1]&&info.caseId==="P14"),"B not in M1 list");must(!(PROBE_INFO.manager==="M3"&&id===APP_IDS[0]&&info.caseId==="P14"),"A removed from M3 list; installed state retained");const i=await choose("Version "+id,"Explicit fixture selection",VERSIONS);if(i>=0){try{const result=p.install(r,id,VERSIONS[i]);await notify("Installed fixture",JSON.stringify(result,null,2))}catch(e){await notify("Safe stop",String(e))}}}
- if(a===2){const report=p.report(r);const summary=JSON.stringify(report,null,2);Pasteboard.copyString(summary);await notify("Evidence copied","Synthetic evidence only. Inspect/redact private path components before sharing.\n"+summary.slice(0,1200))}
+ if(a===2){const report=p.report(r);const redact=value=>typeof value==="string"?value.split(fm.documentsDirectory()).join("<local-documents>").split(fm.libraryDirectory()).join("<local-library>"):Array.isArray(value)?value.map(redact):value&&typeof value==="object"?Object.fromEntries(Object.entries(value).map(([k,v])=>[k,redact(v)])):value;const summary=JSON.stringify(redact(report),null,2);Pasteboard.copyString(summary);await notify("Evidence copied","Synthetic evidence only. Inspect/redact private path components before sharing.\n"+summary.slice(0,1200))}
  if(a===3){const data=simulated(info.caseId);const file=fm.joinPath(p.owned(r).path,"simulation-"+token()+".json");fm.writeString(file,JSON.stringify(data,null,2));await notify("Simulation only",JSON.stringify(data).slice(0,1200))}
  if(a===7){const res=p.caseTools(r);await notify("Local diagnostics",JSON.stringify(res).slice(0,1200))}
  if(a===8){must(info.caseId==="P06","Only P06");const c=await choose("Temporarily remove Test Core","Independent A/B must keep running. Restore via existing Bootstrap rescue; no real data.",["Confirm"]);if(c===0){const adapter=SAMUpdate.createScriptablePlatform(),current=SAMUpdate.inspectInstalled(adapter,"test");must(current.status==="valid"&&current.metadata.version===PROBE_INFO.version&&!adapter.exists(current.paths.journal),"not confirmed probe core");adapter.remove(current.paths.core);await notify("Test Core removed","Operate existing A/B independently; recover this exact probe via Bootstrap afterwards.")}}
