@@ -87,5 +87,26 @@ await test("native adapter actual staged install/update/remove with nonempty opa
  assert.equal((await e.install("moneywidget","test")).status,"STAGED");assert.equal((await e.confirm("moneywidget","test")).status,"CONFIRMED");
  assert.equal(dec(p.read(root+"/data/budget.json")),"opaque-sentinel");assert.equal(dec(p.read("/docs/SAM.js")),"original");
 });
+await test("installed entry recovery admits only exact verified foreground recovery; visible fail closed",async()=>{
+ const {managedEntry}=require("../src/r2/sam.js"),vm=require("node:vm");
+ const p=platform(fixture());const e=engine(p,catalog);await installed(p,e);
+ let counter=0,runCalls=0,completeCalls=0,alerts=[],widgets=[],mode="recovery",contextSeen=null;
+ const data=b=>({getBytes:()=>[...b]});
+ const fm={documentsDirectory:()=>"/docs",joinPath:path.posix.join,fileExists:p.exists,readString:x=>dec(p.read(x)),writeString:(x,v)=>p.write(x,enc(v)),copy:(a,b)=>{if(p.exists(b))throw Error("exists");p.copy(a,b)},remove:p.remove};
+ class Alert{addAction(){}async presentAlert(){alerts.push(this.title);return 0}}
+ class ListWidget{constructor(){this.text=[]}addText(s){this.text.push(s)}}
+ const importModule=x=>{const m=p.load(x),old=m.health;m.health=c=>{const h=old(c);if(mode==="recovery")return {...h,healthy:false,compatible:false,error:"RECOVERY_REQUIRED"};if(mode==="wrongNonce")return {...h,nonce:"bad",healthy:false,compatible:false,error:"RECOVERY_REQUIRED"};if(mode==="wrongIdentity")return {...h,channel:"official",healthy:false,compatible:false,error:"RECOVERY_REQUIRED"};if(mode==="corrupt")return {...h,healthy:false,compatible:false,error:"CORRUPT"};if(mode==="schema")return {...h,healthy:true,compatible:false,error:"DATA_COMPAT"};return h};m.run=async c=>{c.assertLock();contextSeen=c;runCalls++};return m};
+ const exec=(config,args={})=>vm.runInNewContext(managedEntry("moneywidget","test"),{FileManager:{local:()=>fm},Data:{fromFile:x=>data(p.read(x))},UUID:{string:()=>String(++counter)},importModule,Alert,ListWidget,config,args,console:{error(){}},Script:{complete(){completeCalls++},setWidget(w){widgets.push(w)}}});
+ const before=dec(p.read(root+"/program.js"));p.files.set(root+"/data/state.json",enc("opaque state"));
+ await exec({runsInApp:true,runsInWidget:false});assert.equal(runCalls,1);assert.equal(contextSeen.channel,"test");assert.equal(dec(p.read(root+"/data/state.json")),"opaque state");
+ await exec({runsInWidget:true});assert.equal(runCalls,1);assert.equal(widgets.length,1);
+ await exec({runsInApp:true},{widgetAction:{id:"x"}});assert.equal(runCalls,1);
+ await exec({runsInApp:true},{queryParameters:{samAction:"recover"}});assert.equal(runCalls,1);
+ for(const x of ["wrongNonce","wrongIdentity","corrupt","schema"]){mode=x;await exec({runsInApp:true});assert.equal(runCalls,1)}
+ mode="recovery";p.files.set(root+"/pending.json",enc("{}"));await exec({runsInApp:true});assert.equal(runCalls,1);p.files.delete(root+"/pending.json");
+ p.files.set(root+"/program.js",enc("bad"));await exec({runsInApp:true});assert.equal(runCalls,1);p.files.set(root+"/program.js",enc(before));
+ mode="healthy";await exec({runsInWidget:true});assert.equal(runCalls,2);assert.equal(completeCalls,11);assert.equal(alerts.length,8);
+ assert.equal(dec(p.read(root+"/data/state.json")),"opaque state");
+});
 console.log("S02 PASS",n);
 })().catch(e=>{console.error(e);process.exitCode=1});
