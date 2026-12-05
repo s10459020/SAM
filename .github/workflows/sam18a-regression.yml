@@ -1,0 +1,31 @@
+name: SAM-18 A single Updater regression
+on:
+  push:
+    branches: [develop]
+    paths: [src/three-layer/**, scripts/build_sam18a.py, tests/sam18a.test.js, docs/SAM-18A-procedure.md, .github/workflows/sam18a-regression.yml]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build and test the one Updater candidate
+        run: |
+          set -euo pipefail
+          python3 --version
+          node --version
+          python3 scripts/build_sam18a.py
+          node --check artifacts/sam-18/round-a/sam-updater-test.js
+          cp artifacts/sam-18/round-a/sam-bootstrap-a.UNBOUND.js /tmp/sam-bootstrap-a.mjs
+          node --check /tmp/sam-bootstrap-a.mjs
+          node tests/sam18a.test.js
+          test "$(sha256sum src/bootstrap/sam-bootstrap.js | cut -d' ' -f1)" = 046737f9e5398bcaa0bdf9fbb2ba1a4ee58243c8ecd8c0b328c78e3a673a2e94
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sam18a-single-updater
+          path: artifacts/sam-18/round-a/
+          if-no-files-found: error
