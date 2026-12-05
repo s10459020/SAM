@@ -25,17 +25,25 @@ jobs:
           assert.equal(crypto.createHash('sha256').update(src).digest('hex'),'046737f9e5398bcaa0bdf9fbb2ba1a4ee58243c8ecd8c0b328c78e3a673a2e94');
           const {default:B}=await import('data:text/javascript;base64,'+Buffer.from(src+'\nexport default SAMBootstrap;').toString('base64'));
           const ids={'0.8.0':[469905952,834685162,834685201],'0.9.0':[469905971,834685273,834685303],'0.10.0':[469905987,834685387,834685430]};
+          let calls=0;
           async function request(url,headers) {
+            calls++;
             for(let i=0;i<6;i++){
               assert(B.isAllowedResponseUrl(url));
               const res=await fetch(url,{headers:{'User-Agent':'SAM-Bootstrap',...headers},redirect:'manual',signal:AbortSignal.timeout(30000)});
               if([301,302,303,307,308].includes(res.status)){url=new URL(res.headers.get('location'),url).href;continue;}
-              return {statusCode:res.status,finalUrl:url,bytes:Array.from(new Uint8Array(await res.arrayBuffer()))};
+              const bytes=Array.from(new Uint8Array(await res.arrayBuffer()));
+              if(res.status!==200) console.log('HTTP STATUS',res.status,new URL(url).origin+new URL(url).pathname,'remaining',res.headers.get('x-ratelimit-remaining'),'retry-after',res.headers.get('retry-after'),res.status===403?Buffer.from(bytes).toString('utf8').slice(0,500):'');
+              if(res.status===403||res.status===429) throw Error('Remote API refused request; no retry: '+res.status);
+              return {statusCode:res.status,finalUrl:url,bytes};
             }
             throw Error('redirect limit');
           }
+          let candidates=[];
+          await B.discoverCandidate({request,decodeUtf8:b=>Buffer.from(b).toString('utf8'),selectTestCandidate:async cs=>{candidates=cs;const i=cs.findIndex(x=>x.manifest.version==='0.8.0');assert(i>=0);return i;}},'test');
           for(const v of Object.keys(ids)){
-            const c=await B.discoverCandidate({request,decodeUtf8:b=>Buffer.from(b).toString('utf8'),selectTestCandidate:async cs=>{const i=cs.findIndex(x=>x.manifest.version===v);assert(i>=0);return i;}},'test');
+            const c=candidates.find(x=>x.manifest.version===v);
+            assert(c,'Candidate unavailable: '+v);
             const [rid,aid,mid]=ids[v];
             assert.deepEqual([c.release.id,c.asset.id,c.manifestAsset.id],[rid,aid,mid]);
             const d=await request(c.asset.url,{Accept:'application/octet-stream','X-GitHub-Api-Version':B.CONFIG.apiVersion});
@@ -46,5 +54,5 @@ jobs:
           }
           const official=await request('https://api.github.com/repos/s10459020/SAM/releases/latest',{Accept:'application/vnd.github+json','X-GitHub-Api-Version':B.CONFIG.apiVersion});
           assert.equal(official.statusCode,404);
-          console.log('API CONTRACT PASS; no latest stable release');
+          console.log('API CONTRACT PASS; no latest stable release; logical requests',calls);
           JS
