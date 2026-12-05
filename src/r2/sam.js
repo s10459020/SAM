@@ -11,14 +11,15 @@ const appId=x=>typeof x==="string"&&/^[a-z][a-z0-9-]{0,47}$/.test(x)&&!["sam","s
 const channel=x=>x==="official"||x==="test";
 const API="https://api.github.com";
 const allowed=u=>typeof u==="string"&&/^https:\/\/(api\.github\.com|github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)(\/|$)/.test(u);
-const VERSION="0.1.1",BUILD="__BUILD_COMMIT__";
-// Unconfigured source deliberately fails closed. S03 must bind verified repository identity before first phone delivery.
-const CATALOG=Object.freeze([{appId:"moneywidget",name:"MoneyWidget",repository:null,repositoryId:null,entry:{official:"MoneyWidget",test:"MoneyWidget-Test"}}]);
+const VERSION="0.1.2",BUILD="__BUILD_COMMIT__";
+// Repository identity verified from GitHub; S03 still controls exact publication authorization.
+const CATALOG=Object.freeze([{appId:"moneywidget",name:"MoneyWidget",repository:"s10459020/MoneyWidget",repositoryId:1481589629,entry:{official:"MoneyWidget",test:"MoneyWidget-Test"}}]);
 function engine(p,catalog=CATALOG){
  let busy=false;
  const row=id=>{must(appId(id),"APP_ID");const rows=catalog.filter(x=>x.appId===id);must(rows.length===1,"CATALOG");return rows[0]};
  function cfg(id,ch){const c=row(id);must(channel(ch),"CHANNEL");must(typeof c.repository==="string"&&/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(c.repository)&&pos(c.repositoryId),"SOURCE_NOT_CONFIGURED");return c}
  function q(id,ch){const c=row(id);must(channel(ch),"CHANNEL");const name=c.entry[ch];must(typeof name==="string"&&/^[A-Za-z][A-Za-z0-9-]{0,63}$/.test(name)&&name.toLowerCase()!=="sam","ENTRY_NAME");const root=p.join(p.documents(),"SAM-R2"),env=p.join(root,ch),apps=p.join(env,"apps"),slot=p.join(apps,id),j=n=>p.join(slot,n);return {root,env,apps,slot,owner:j("owner.json"),code:j("program.js"),meta:j("installed.json"),data:j("data"),pending:j("pending.json"),stage:j("candidate.js"),backup:j("recovery.js"),backupMeta:j("recovery.json"),entry:p.entryPath(name),name,id,ch}}
+ const locked=(q,f)=>p.withLock?p.withLock(q,f):f(()=>{});
  const own=q=>({schema:"sam-r2-owner/v1",channel:q.ch,appId:q.id});
  const read=x=>JSON.parse(p.decode(p.read(x)));
  function write(x,v){p.write(x,p.encode(JSON.stringify(v)));must(eq(read(x),v),"READBACK")}
@@ -49,18 +50,18 @@ function engine(p,catalog=CATALOG){
  function checkLoaded(q,t,m,d){const e=identity(q,t),nonce=p.nonce();must(m&&typeof m.describe==="function"&&typeof m.health==="function"&&typeof m.run==="function","MODULE");const a=m.describe(),b=m.health({...e,nonce,dataRoot:q.data,compat:d,readOnly:true});must([a,b].every(x=>x&&Object.entries(e).every(([k,v])=>x[k]===v))&&b.nonce===nonce&&b.healthy===true&&b.compatible===true,"LOADED_IDENTITY")}
  async function serial(f){must(!busy,"BUSY");busy=true;try{return await f()}finally{busy=false}}
  async function install(id,ch,chosen){return serial(async()=>{const q0=q(id,ch),old=baseline(q0),t=chosen||await discover(id,ch);if(!t)return {status:"UNAVAILABLE"};must(t.appId===id&&t.channel===ch,"TARGET_ID");if(old){const n=cmp(t.version,old.version);if(n===0){must(eq(t,old),"SAME_VERSION_DRIFT");return {status:"UNCHANGED"}}must(n>0,"DOWNGRADE")}
- const d=await verify(t);if(!await p.approve("Install/update",t))return {status:"CANCELLED"};must(eq(await verify(t),d),"COMPAT_DRIFT");const bytes=exact(await req(assetURL(cfg(id,ch),t.asset.id),"application/octet-stream",131072),t.asset);p.compile(p.decode(bytes));must(eq(baseline(q0),old),"BASELINE_CHANGED");must(p.canMutate(q0),"EXECUTION_BOUNDARY_UNPROVEN");
+ const d=await verify(t);if(!await p.approve("Install/update",t))return {status:"CANCELLED"};must(eq(await verify(t),d),"COMPAT_DRIFT");const bytes=exact(await req(assetURL(cfg(id,ch),t.asset.id),"application/octet-stream",131072),t.asset);p.compile(p.decode(bytes));return locked(q0,async assertLock=>{assertLock();must(eq(baseline(q0),old),"BASELINE_CHANGED");must(p.canMutate(q0),"EXECUTION_BOUNDARY_UNPROVEN");
  // Existing data is opaque; compatibility must be checked by trusted candidate before promotion.
  // Candidate module may only be evaluated after exact verification, with read-only health contract.
  ensure(q0);write(q0.pending,{schema:"sam-r2-pending/v1",old,next:t,compat:d,phase:"staging"});
  p.write(q0.stage,bytes);exact(p.read(q0.stage),t.asset);
  if(old){p.copy(q0.code,q0.backup);p.copy(q0.meta,q0.backupMeta);exact(p.read(q0.backup),old.asset);must(eq(read(q0.backupMeta),old),"BACKUP")}
  must(p.preflight(q0,t,d),"DATA_COMPAT_UNPROVEN");
- p.write(q0.code,p.read(q0.stage));exact(p.read(q0.code),t.asset);write(q0.meta,t);
+ assertLock();p.write(q0.code,p.read(q0.stage));exact(p.read(q0.code),t.asset);write(q0.meta,t);
  if(!p.exists(q0.entry))p.write(q0.entry,p.encode(entrySource(q0)));must(entryOK(q0),"ENTRY_READBACK");
- write(q0.pending,{schema:"sam-r2-pending/v1",old,next:t,compat:d,phase:"staged"});return {status:"STAGED",target:t}})}
- async function confirm(id,ch){return serial(async()=>{const q0=q(id,ch);checkOwner(q0);must(p.exists(q0.pending),"NO_PENDING");const j=read(q0.pending),t=j.next;must(j.schema==="sam-r2-pending/v1"&&j.phase==="staged"&&t.appId===id&&t.channel===ch&&eq(read(q0.meta),t)&&entryOK(q0),"PENDING");must(p.canMutate(q0),"EXECUTION_BOUNDARY_UNPROVEN");exact(p.read(q0.code),t.asset);exact(p.read(q0.stage),t.asset);if(j.old){exact(p.read(q0.backup),j.old.asset);must(eq(read(q0.backupMeta),j.old),"BACKUP")}checkLoaded(q0,t,p.load(q0.code),j.compat);exact(p.read(q0.code),t.asset);must(eq(read(q0.meta),t)&&eq(read(q0.pending),j)&&entryOK(q0),"POST_LOAD_DRIFT");for(const x of [q0.stage,q0.backup,q0.backupMeta,q0.pending])if(p.exists(x))p.remove(x);return {status:"CONFIRMED",target:t}})}
- async function remove(id,ch){return serial(async()=>{const q0=q(id,ch),old=baseline(q0);if(!old)return {status:"UNCHANGED"};if(!await p.approve("Remove program; keep data",old))return {status:"CANCELLED"};must(eq(baseline(q0),old)&&p.canMutate(q0),"BASELINE_CHANGED");write(q0.pending,{schema:"sam-r2-pending/v1",old,phase:"removing"});p.remove(q0.entry);p.remove(q0.code);p.remove(q0.meta);p.remove(q0.pending);return {status:"REMOVED_DATA_KEPT"}})}
+ assertLock();write(q0.pending,{schema:"sam-r2-pending/v1",old,next:t,compat:d,phase:"staged"});return {status:"STAGED",target:t}})})}
+ async function confirm(id,ch){return serial(async()=>{const q0=q(id,ch);return locked(q0,async assertLock=>{assertLock();checkOwner(q0);must(p.exists(q0.pending),"NO_PENDING");const j=read(q0.pending),t=j.next;must(j.schema==="sam-r2-pending/v1"&&j.phase==="staged"&&t.appId===id&&t.channel===ch&&eq(read(q0.meta),t)&&entryOK(q0),"PENDING");must(p.canMutate(q0),"EXECUTION_BOUNDARY_UNPROVEN");exact(p.read(q0.code),t.asset);exact(p.read(q0.stage),t.asset);if(j.old){exact(p.read(q0.backup),j.old.asset);must(eq(read(q0.backupMeta),j.old),"BACKUP")}checkLoaded(q0,t,p.load(q0.code),j.compat);exact(p.read(q0.code),t.asset);must(eq(read(q0.meta),t)&&eq(read(q0.pending),j)&&entryOK(q0),"POST_LOAD_DRIFT");assertLock();for(const x of [q0.stage,q0.backup,q0.backupMeta,q0.pending])if(p.exists(x))p.remove(x);return {status:"CONFIRMED",target:t}})})}
+ async function remove(id,ch){return serial(async()=>{const q0=q(id,ch),old=baseline(q0);if(!old)return {status:"UNCHANGED"};if(!await p.approve("Remove program; keep data",old))return {status:"CANCELLED"};return locked(q0,async assertLock=>{assertLock();must(eq(baseline(q0),old)&&p.canMutate(q0),"BASELINE_CHANGED");write(q0.pending,{schema:"sam-r2-pending/v1",old,phase:"removing"});p.remove(q0.entry);p.remove(q0.code);p.remove(q0.meta);p.remove(q0.pending);return {status:"REMOVED_DATA_KEPT"}})})}
  function listApps(ch){return catalog.map(c=>{try{const a=q(c.appId,ch),t=baseline(a);return {appId:c.appId,name:c.name,version:t?t.version:null,status:t?"INSTALLED":c.repository?"NOT_INSTALLED":"SOURCE_NOT_CONFIGURED"}}catch(e){return {appId:c.appId,name:c.name,status:"SAFE_STOP",error:String(e.message)}}})}
  return Object.freeze({listApps,discover,install,confirm,remove});
 }
@@ -156,18 +157,40 @@ function engine(p,catalog=CATALOG){
 
 
 
+
+// Cooperative lock using documented no-overwrite copy. NOT an OS lock or proof
+// of atomic cross-process admission. Never expire/steal or delete another owner.
+function withAppLock(fm,id,ch,work){
+ const dir=fm.documentsDirectory(),j=n=>fm.joinPath(dir,n);
+ const key="SAM-R2-lock-"+ch+"-"+id,token=UUID.string(),src=j(key+"-"+token+".tmp"),dst=j(key+".json");
+ const own=()=>fm.fileExists(dst)&&fm.readString(dst)===token;
+ return (async()=>{
+   if(fm.fileExists(dst)||fm.fileExists(src))throw Error("APP_BUSY_OR_INTERRUPTED");
+   fm.writeString(src,token);
+   try {
+     // copy fails if destination exists according to Scriptable docs.
+     fm.copy(src,dst);
+     if(!own())throw Error("LOCK_OWNERSHIP");
+   } catch(e){if(fm.fileExists(src))fm.remove(src);throw e}
+   if(fm.fileExists(src))fm.remove(src);
+   try{return await work(()=>{if(!own())throw Error("LOCK_LOST")})}
+   finally{if(own())fm.remove(dst)}
+ })();
+}
+
 // Fixed standalone entry. The hash function is embedded from the same source.
 // Never run an App while a manager transaction is pending.
 function managedEntry(id,ch){
  must(appId(id)&&channel(ch),"ENTRY_CONFIG");
  return '"use strict";\n'+
- 'const SHA256_K='+JSON.stringify(SHA256_K)+';\n'+rotr.toString()+'\n'+sha256Hex.toString()+'\n'+
- '('+String.raw function entryRuntime(id,ch){
+ 'const SHA256_K='+JSON.stringify(SHA256_K)+';\n'+rotr.toString()+'\n'+sha256Hex.toString()+'\n'+withAppLock.toString()+'\n'+
+ '('+(function entryRuntime(id,ch){
    const fail=m=>{throw Error(m)};
    const fm=FileManager.local(),join=(a,b)=>fm.joinPath(a,b);
    const root=join(join(join(join(fm.documentsDirectory(),"SAM-R2"),ch),"apps"),id);
    const get=n=>join(root,n),read=n=>JSON.parse(fm.readString(get(n)));
-   async function run(){
+   async function run(assertLock){
+     assertLock();
      if(!fm.fileExists(get("owner.json"))||!fm.fileExists(get("installed.json")))fail("NOT_INSTALLED");
      const o=read("owner.json"),t=read("installed.json");
      if(o.schema!=="sam-r2-owner/v1"||o.appId!==id||o.channel!==ch||t.appId!==id||t.channel!==ch)fail("OWNER");
@@ -180,19 +203,28 @@ function managedEntry(id,ch){
      if(![a,h].every(v=>v&&Object.entries(e).every(([k,x])=>v[k]===x))||h.nonce!==nonce||h.healthy!==true||h.compatible!==true)fail("IDENTITY");
      if(fm.fileExists(get("pending.json"))||JSON.stringify(read("installed.json"))!==JSON.stringify(t))fail("TRANSACTION_CHANGED");
      // No guarantee of cross-process exclusion: M02 must provide safe business commits.
-     await m.run({appId:id,channel:ch,dataRoot:get("data"),config,args});
+     assertLock();
+     await m.run({appId:id,channel:ch,dataRoot:get("data"),config,args,assertLock});
+     assertLock();
    }
-   return run().then(()=>Script.complete()).catch(e=>{console.error(String(e));Script.complete()});
- }.toString() +')('+JSON.stringify(id)+','+JSON.stringify(ch)+');\n';
+   return withAppLock(fm,id,ch,run).then(()=>Script.complete()).catch(e=>{console.error(String(e));Script.complete()});
+ }).toString() +')('+JSON.stringify(id)+','+JSON.stringify(ch)+');\n';
 }
 
-// Native adapter intentionally conservative: no claim of cross-process exclusion.
-// Empty-data operations only; existing-data update is deliberately blocked until safe coordination is verified.
+// Native adapter uses cooperative admission; actual atomicity/entry visibility remain I01 gates.
 function native(catalog=CATALOG){
  const fm=FileManager.local(),doc=fm.documentsDirectory(),root=fm.joinPath(doc,"SAM-R2");
+ // Entry files follow the existing SAM script storage; all App data remains local.
+ const cloud=FileManager.iCloud(),cloudDoc=cloud.documentsDirectory();
+ const scriptPath=typeof module!=="undefined"?module.filename:"";
+ const scriptFM=scriptPath===cloud.joinPath(cloudDoc,"SAM.js")?cloud:fm;
+ const scriptDoc=scriptFM.documentsDirectory();
+ const actualSAM=scriptFM.joinPath(scriptDoc,"SAM.js");
+ const entryLocationKnown=scriptPath===actualSAM;
  const validId=x=>appId(x)&&catalog.some(c=>c.appId===x);
  const entryNames=catalog.flatMap(c=>Object.values(c.entry));
- const entryPaths=entryNames.map(n=>fm.joinPath(doc,n+".js"));
+ const entryPaths=entryNames.map(n=>scriptFM.joinPath(scriptDoc,n+".js"));
+ const storage=x=>entryPaths.includes(x)?scriptFM:fm;
  const inside=x=>{must(typeof x==="string"&&!x.split("/").some(s=>s===".."||s==="."),"PATH");
  if(entryPaths.includes(x))return x;
  const tail=x===root?"":x.startsWith(root+"/")?x.slice(root.length+1):null;
@@ -202,33 +234,33 @@ function native(catalog=CATALOG){
  return x};
  const encode=s=>Array.from(Data.fromString(s).getBytes()),decode=b=>Data.fromBytes(b).toRawString("UTF-8");
  const entrySource=(id,ch)=>managedEntry(id,ch);
- const p={documents:()=>doc,join:(a,b)=>fm.joinPath(a,b),entryPath:n=>fm.joinPath(doc,n+".js"),entrySource,exists:x=>fm.fileExists(x),read:x=>Array.from(Data.fromFile(x).getBytes()),encode,decode,
- write:(x,b)=>fm.write(inside(x),Data.fromBytes(b)),mkdir:x=>fm.createDirectory(inside(x),false),copy:(a,b)=>fm.copy(inside(a),inside(b)),remove:x=>fm.remove(inside(x)),compile:s=>new Function("module","exports",s),load:x=>importModule(inside(x)),nonce:()=>Date.now()+":"+Math.random(),
- // Scriptable has no documented cross-process atomic lock. Only permit program
- // operations when the data directory is absent or empty; nonempty data is a
- // safety blocker until an actual cooperative execution contract is verified.
+ const p={documents:()=>doc,join:(a,b)=>fm.joinPath(a,b),entryPath:n=>scriptFM.joinPath(scriptDoc,n+".js"),entrySource,exists:x=>storage(x).fileExists(x),read:x=>Array.from(storage(x).read(x).getBytes()),encode,decode,
+ write:(x,b)=>{inside(x);must(!x.endsWith("/data"),"DATA_WRITE_FORBIDDEN");storage(x).write(x,Data.fromBytes(b))},mkdir:x=>fm.createDirectory(inside(x),false),copy:(a,b)=>{inside(a);inside(b);must(!b.endsWith("/data"),"DATA_WRITE_FORBIDDEN");fm.copy(a,b)},remove:x=>{inside(x);must(!x.endsWith("/data")&&!fm.isDirectory(x),"DATA_REMOVE_FORBIDDEN");storage(x).remove(x)},compile:s=>new Function("module","exports",s),load:x=>importModule(inside(x)),nonce:()=>Date.now()+":"+Math.random(),
+ // The same cooperative admission is used by manager and standalone App.
+ withLock:(q,f)=>withAppLock(fm,q.id,q.ch,f),
  canMutate:q=>{
-   if(q.id!== "moneywidget"||!channel(q.ch))return false;
-   if(fm.fileExists(q.entry)&&decode(Array.from(Data.fromFile(q.entry).getBytes()))!==entrySource(q.id,q.ch))return false;
-   if(fm.fileExists(q.data)&&(!fm.isDirectory(q.data)||fm.listContents(q.data).length!==0))return false;
+   if(!entryLocationKnown||!validId(q.id)||!channel(q.ch))return false;
+   if(storage(q.entry).fileExists(q.entry)&&decode(Array.from(storage(q.entry).read(q.entry).getBytes()))!==entrySource(q.id,q.ch))return false;
+   if(fm.fileExists(q.data)&&!fm.isDirectory(q.data))return false;
    return true;
  },
  preflight:(q,t,d)=>{
-   if(!fm.fileExists(q.data)||!fm.isDirectory(q.data)||fm.listContents(q.data).length!==0)return false;
-   const b=Array.from(Data.fromFile(q.stage).getBytes());
+   if(!fm.fileExists(q.data)||!fm.isDirectory(q.data))return false;
+   const b=Array.from(fm.read(q.stage).getBytes());
    must(b.length===t.asset.bytes&&sha256Hex(b)===t.asset.sha256,"PREFLIGHT_HASH");
-   const mod={filename:q.code,exports:{}};
+   // Evaluate exactly verified trusted candidate; no business migration in health.
+   const mod={filename:q.stage,exports:{}};
    new Function("module","exports",decode(b))(mod,mod.exports);
    const m=mod.exports,nonce=Date.now()+":"+Math.random();
-   const expected={component:"app",packageId:q.id,channel:q.ch,version:t.version,buildCommit:t.buildCommit,api:1,filename:q.code};
+   const expected={component:"app",packageId:q.id,channel:q.ch,version:t.version,buildCommit:t.buildCommit,api:1,filename:q.stage};
    if(!m||typeof m.describe!=="function"||typeof m.health!=="function"||typeof m.run!=="function")return false;
    const a=m.describe(),h=m.health({...expected,nonce,dataRoot:q.data,compat:d,readOnly:true});
-   return [a,h].every(v=>v&&Object.entries(expected).every(([k,x])=>v[k]===x))&&h.nonce===nonce&&h.healthy===true&&h.compatible===true&&fm.listContents(q.data).length===0;
+   return [a,h].every(v=>v&&Object.entries(expected).every(([k,x])=>v[k]===x))&&h.nonce===nonce&&h.healthy===true&&h.compatible===true;
  },
  request:async(url,accept)=>{must(allowed(url),"URL");const r=new Request(url);r.headers={"User-Agent":"SAM-R2","Accept":accept,"X-GitHub-Api-Version":"2026-03-10"};r.allowInsecureRequest=false;r.timeoutInterval=30;r.onRedirect=v=>allowed(v.url)?v:null;const d=await r.load();return {status:r.response.statusCode,url:r.response.url,bytes:Array.from(d.getBytes())}},
  approve:async(title,t)=>{const a=new Alert();a.title=title;a.message=JSON.stringify(t,null,2);a.addAction("Confirm");a.addCancelAction("Cancel");return await a.presentAlert()===0}};
  return engine(p,catalog)
 }
 async function main(){const e=native();let ch="official";while(true){const a=new Alert();a.title="SAM "+VERSION+" · "+ch;a.message=e.listApps(ch).map(x=>x.name+" — "+x.status+(x.version?" "+x.version:"")).join("\n");a.addAction("MoneyWidget");a.addAction(ch==="official"?"Switch to isolated test":"Switch to official");a.addCancelAction("Exit");const i=await a.presentAlert();if(i<0)return;if(i===1){ch=ch==="official"?"test":"official";continue}const b=new Alert();b.title="MoneyWidget";b.addAction("Check / install / update");b.addAction("Confirm pending");b.addAction("Remove (keep data)");b.addCancelAction("Back");const k=await b.presentAlert();if(k<0)continue;const c=new Alert();try{const r=await (k===0?e.install("moneywidget",ch):k===1?e.confirm("moneywidget",ch):e.remove("moneywidget",ch));c.title=r.status;c.message=JSON.stringify(r)}catch(err){c.title="Stopped";c.message=String(err.message)}c.addAction("OK");await c.presentAlert()}}
-if(typeof module!=="undefined")module.exports=Object.freeze({engine,sha256Hex,managedEntry,native,VERSION,BUILD});
+if(typeof module!=="undefined")module.exports=Object.freeze({engine,sha256Hex,managedEntry,native,withAppLock,CATALOG,VERSION,BUILD});
 if(typeof Script!=="undefined")main().then(()=>Script.complete()).catch(e=>{console.error(e);Script.complete()});
