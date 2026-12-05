@@ -1,0 +1,29 @@
+name: SAM-05 probe regression
+on:
+  push:
+    branches: [develop]
+    paths: [src/probe/**, scripts/build_sam05.py, tests/sam05.test.js, docs/SAM-05-procedure.md, .github/workflows/sam05-regression.yml]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        run: |
+          set -euo pipefail
+          python3 --version
+          node --version
+          python3 scripts/build_sam05.py
+          for v in 0.5.0 0.6.0 0.7.0; do node --check artifacts/sam-05/$v/sam-core-test.js; done
+          node tests/bootstrap.test.js
+          python3 scripts/build_sam14.py
+          node tests/sam14.test.js
+          node tests/sam05.test.js
+          test "$(sha256sum src/bootstrap/sam-bootstrap.js | cut -d' ' -f1)" = 046737f9e5398bcaa0bdf9fbb2ba1a4ee58243c8ecd8c0b328c78e3a673a2e94
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sam05-candidates
+          path: artifacts/sam-05/
+          if-no-files-found: error
