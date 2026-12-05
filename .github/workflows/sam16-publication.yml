@@ -1,0 +1,106 @@
+name: SAM-16 approved publication
+on:
+  push:
+    branches: [develop]
+    paths: [.github/workflows/sam16-publication.yml]
+permissions:
+  contents: write
+concurrency:
+  group: sam16-approved-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: s10459020/SAM
+      TARGET: b57d63f7d541caa7ec7d1c80588a03ce67b2ece4
+    steps:
+      - name: Exact preflight, draft verification, and public readback
+        run: |
+          set -euo pipefail
+          git clone https://github.com/s10459020/SAM.git candidate
+          cd candidate
+          git checkout --detach "$TARGET"
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          test "$(gh api repos/s10459020/SAM --jq '.id')" = 1483096369
+          python3 scripts/build_sam16.py
+          sha256sum -c <<'HASHES'
+          046737f9e5398bcaa0bdf9fbb2ba1a4ee58243c8ecd8c0b328c78e3a673a2e94  src/bootstrap/sam-bootstrap.js
+          3538d07fa2c6a1d0e998b0984a24b6cacdfc42cbb4f97aad379b6bc921f2a94d  artifacts/sam-16/0.8.0/sam-core-test.js
+          08326ad3fffabd36ef38c0750a54dc8a76b5ee9f40f47dc2da5defb52007fb27  artifacts/sam-16/0.8.0/sam-core-test.manifest.json
+          d84c0c132082eb981b5eede31278dbb000e074c9997a6625f2afb2d02ced7533  artifacts/sam-16/0.9.0/sam-core-test.js
+          81e160f22af387d259cfb6bca0ac6c912831561c0f9b69dbfd901a75e750bf5d  artifacts/sam-16/0.9.0/sam-core-test.manifest.json
+          6084f0dc2f09e29d25631400b22e878b8c6bf6388bfe43f7b4d7f07cb4d6ec70  artifacts/sam-16/0.10.0/sam-core-test.js
+          4a57abf8870b9505216ec8e27d423b1708c4ada813cce4db23bdcf81b36d6b1a  artifacts/sam-16/0.10.0/sam-core-test.manifest.json
+          HASHES
+          git ls-remote origin refs/heads/main > "$RUNNER_TEMP/main.before"
+          gh api repos/s10459020/SAM/releases --paginate > "$RUNNER_TEMP/releases.before"
+          for v in 0.8.0 0.9.0 0.10.0; do
+            tag="sam-core-test-v$v"
+            dir="artifacts/sam-16/$v"
+            case "$v" in 0.8.0|0.9.0) core_size=82204; manifest_size=455;; 0.10.0) core_size=82205; manifest_size=457;; *) exit 1;; esac
+            test "$(wc -c < "$dir/sam-core-test.js")" = "$core_size"
+            test "$(wc -c < "$dir/sam-core-test.manifest.json")" = "$manifest_size"
+            jq -e --arg tag "$tag" --arg v "$v" --arg target "$TARGET" '.releaseTag == $tag and .version == $v and .buildCommit == $target and .channel == "test" and .dataSchema == 1' "$dir/sam-core-test.manifest.json"
+            test -z "$(git ls-remote --tags origin "refs/tags/$tag")"
+            jq -s -e --arg tag "$tag" 'add | all(.tag_name != $tag)' "$RUNNER_TEMP/releases.before" >/dev/null
+          done
+          echo 'PREFLIGHT PASS'
+          for v in 0.8.0 0.9.0 0.10.0; do
+            tag="sam-core-test-v$v"
+            dir="artifacts/sam-16/$v"
+            # Capture ID directly from create API; no dependence on release-list propagation.
+            gh api -X POST repos/s10459020/SAM/releases -f tag_name="$tag" -f target_commitish="$TARGET" -f name="SAM isolated Probe Test $v" -f body="Approved synthetic SAM-16 Test tool improvement only. Not an official stable release. Source $TARGET. No license granted by publication." -F draft=true -F prerelease=true -f make_latest=false > "$RUNNER_TEMP/create-$v.json"
+            rid=$(jq -er .id "$RUNNER_TEMP/create-$v.json")
+            jq -e --arg tag "$tag" --arg target "$TARGET" '.draft == true and .prerelease == true and .tag_name == $tag and .target_commitish == $target' "$RUNNER_TEMP/create-$v.json" >/dev/null
+            echo "DRAFT CREATED $tag $rid"
+            for file in sam-core-test.js sam-core-test.manifest.json; do
+              # Upload only known bytes to this new release ID.
+              gh api -X POST -H 'Content-Type: application/octet-stream' "https://uploads.github.com/repos/s10459020/SAM/releases/$rid/assets?name=$file" --input "$dir/$file" > "$RUNNER_TEMP/asset-$v-$file.json"
+              aid=$(jq -er .id "$RUNNER_TEMP/asset-$v-$file.json")
+              echo "ASSET CREATED $tag $file $aid"
+            done
+          done
+          for v in 0.8.0 0.9.0 0.10.0; do
+            tag="sam-core-test-v$v"
+            dir="artifacts/sam-16/$v"
+            rid=$(jq -er .id "$RUNNER_TEMP/create-$v.json")
+            gh api "repos/s10459020/SAM/releases/$rid" > draft.json
+            jq -e --arg tag "$tag" --arg target "$TARGET" '.draft == true and .prerelease == true and .tag_name == $tag and .target_commitish == $target and (.assets|length)==2' draft.json
+            for file in sam-core-test.js sam-core-test.manifest.json; do
+              aid=$(jq -er --arg file "$file" '.assets[]|select(.name==$file)|.id' draft.json)
+              test "$aid" = "$(jq -er .id "$RUNNER_TEMP/asset-$v-$file.json")"
+              gh api -H 'Accept: application/octet-stream' "repos/s10459020/SAM/releases/assets/$aid" > readback
+              cmp "$dir/$file" readback
+              echo "DRAFT VERIFIED $tag $file $rid $aid"
+            done
+          done
+          echo 'ALL DRAFTS VERIFIED'
+          for v in 0.8.0 0.9.0 0.10.0; do
+            tag="sam-core-test-v$v"
+            dir="artifacts/sam-16/$v"
+            rid=$(jq -er .id "$RUNNER_TEMP/create-$v.json")
+            gh api -X PATCH "repos/s10459020/SAM/releases/$rid" -F draft=false -F prerelease=true -f make_latest=false --jq '{id,tag_name,draft,prerelease}'
+            test "$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)" = "$TARGET"
+            curl --fail --silent --show-error --retry 3 "https://api.github.com/repos/s10459020/SAM/releases/tags/$tag" > release.json
+            jq -e --arg tag "$tag" --argjson rid "$rid" '.id == $rid and .draft == false and .prerelease == true and .tag_name == $tag and (.assets|length)==2' release.json
+            jq '{id,tag_name,draft,prerelease,html_url,assets:[.assets[]|{id,name,size,digest,browser_download_url}]}' release.json
+            for file in sam-core-test.js sam-core-test.manifest.json; do
+              url=$(jq -er --arg file "$file" '.assets[]|select(.name==$file)|.browser_download_url' release.json)
+              aid=$(jq -er --arg file "$file" '.assets[]|select(.name==$file)|.id' release.json)
+              digest=$(sha256sum "$dir/$file" | cut -d' ' -f1)
+              size=$(wc -c < "$dir/$file")
+              jq -e --arg file "$file" --arg digest "sha256:$digest" --argjson size "$size" '.assets[]|select(.name==$file)|.size==$size and .digest==$digest' release.json
+              test "$url" = "https://github.com/s10459020/SAM/releases/download/$tag/$file"
+              curl --fail --silent --show-error --location --retry 3 "$url" -o readback
+              cmp "$dir/$file" readback
+              curl --fail --silent --show-error --location --retry 3 -H 'Accept: application/octet-stream' -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/s10459020/SAM/releases/assets/$aid" -o readback-api
+              cmp "$dir/$file" readback-api
+              echo "ANONYMOUS PASS $tag $file $rid $aid $size $digest"
+            done
+          done
+          git ls-remote origin refs/heads/main > "$RUNNER_TEMP/main.after"
+          cmp "$RUNNER_TEMP/main.before" "$RUNNER_TEMP/main.after"
+          echo 'PUBLIC READBACK PASS'
