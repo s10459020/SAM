@@ -1,0 +1,71 @@
+name: L03 approved v0.2.0 release
+on:
+  push:
+    branches: [feature/l03-release-v020]
+    paths: ['.github/workflows/l03-release-v020.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l03-release-v020'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8a52259d9818c6535a0cd90c93d99d6a42becb03
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: l03-candidate
+          path: candidate
+          run-id: 47717948390
+          github-token: ${{ github.token }}
+      - name: Publish exact approved test assets only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '8a52259d9818c6535a0cd90c93d99d6a42becb03'
+          test "$(gh api repos/s10459020/SAM/git/ref/heads/develop --jq .object.sha)" = '8a52259d9818c6535a0cd90c93d99d6a42becb03'
+          test "$(gh api repos/s10459020/SAM --jq .id)" = 1483096369
+          cd candidate/release
+          sha256sum -c <<'HASHES'
+          7ab07bd8cdcd2ea7050c3c50c5c827eda003a6345e815279af3ebf840a37ea84  sam-manager-l3-test.js
+          abc86cb06086f4e3ab69d83f29a6c03cecb3364e49731a0315435a9e4baa6762  sam-manager-l3-test.manifest.json
+          HASHES
+          TAG=sam-manager-l3-test-v0.2.0
+          # gh release create creates the tag at the specified commit; no overwrite.
+          gh release create "$TAG" sam-manager-l3-test.js sam-manager-l3-test.manifest.json --repo s10459020/SAM --target '8a52259d9818c6535a0cd90c93d99d6a42becb03' --prerelease --latest=false --title 'SAM v0.2.0 (test)' --notes 'First L3 test release. Loader ABI sam-loader/v1. Install using the approved SAM Pages installer after its deployment. Not an official-channel release.'
+      - name: Verify anonymous discovery and both asset routes
+        run: |
+          set -euo pipefail
+          node <<'JS'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+          const {source}=require('./src/l3/l01/src/source');
+          const root='https://api.github.com/repos/s10459020/SAM';
+          const p={decode:b=>Buffer.from(b).toString('utf8'),request:async(url,accept)=>{
+            const r=await fetch(url,{headers:{Accept:accept,'User-Agent':'SAM-L03-anonymous-audit'},redirect:'follow'});
+            return {status:r.status,url:r.url,bytes:Array.from(new Uint8Array(await r.arrayBuffer()))};
+          }};
+          (async()=>{
+            const s=source(p,'test',()=>{}), t=await s.discover(null);
+            assert.equal(t.tag,'sam-manager-l3-test-v0.2.0');assert.equal(t.buildCommit,'8a52259d9818c6535a0cd90c93d99d6a42becb03');
+            const b=await s.verify(t);
+            assert.deepEqual(Buffer.from(b),fs.readFileSync('candidate/release/'+t.asset.name));
+            assert.equal(await source(p,'official',()=>{}).discover(null),null);
+            const response=await fetch(root+'/releases/'+t.releaseId,{headers:{Accept:'application/vnd.github+json','User-Agent':'SAM-L03-anonymous-audit'}});
+            assert.equal(response.status,200); const release=await response.json();
+            assert.equal(release.assets.length,2);
+            for(const a of release.assets){
+              const fixed=fs.readFileSync('candidate/release/'+a.name);
+              for(const url of [a.url,a.browser_download_url]){
+                const r=await p.request(url,'application/octet-stream');
+                assert.equal(r.status,200);assert.deepEqual(Buffer.from(r.bytes),fixed);
+                console.log('PASS',a.id,a.name,url,'bytes',fixed.length,'sha256',crypto.createHash('sha256').update(fixed).digest('hex'));
+              }
+            }
+            console.log('PASS actual anonymous Loader discovery/verify, official isolation, release',t.releaseId);
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
