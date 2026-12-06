@@ -1,0 +1,44 @@
+# Proposed engineering-branch-only workflow; not installed or dispatched.
+name: I09 C04 isolated candidate verification (NO RELEASE)
+on:
+  push:
+    branches: [feature/i09-c04-verification]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/i09-c04-verification'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Install desktop browser test dependencies
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Verify exact candidate without publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/i09-evidence"
+          git rev-parse HEAD > "$RUNNER_TEMP/i09-evidence/commit.txt"
+          cd engineering/i09-c04-r2
+          test "$(find parts -maxdepth 1 -type f -name '*.bin' | wc -l)" -eq 27
+          cat parts/*.bin > SAM-I09-C04-isolated-regression-20261206.zip
+          echo "6f80d27b7aa8357062c4914476ee101e5e7e92a7f688fe8a872fc43f326e7cfd  SAM-I09-C04-isolated-regression-20261206.zip" | sha256sum -c -
+          sha256sum SAM-I09-C04-isolated-regression-20261206.zip > "$RUNNER_TEMP/i09-evidence/parent-sha256.txt"
+          python verify-c04-r2.py --full --logs "$RUNNER_TEMP/i09-evidence" | tee "$RUNNER_TEMP/i09-evidence/runner.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: i09-c04-verification-not-release
+          path: ${{ runner.temp }}/i09-evidence/
+          if-no-files-found: error
