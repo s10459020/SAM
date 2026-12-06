@@ -1,5 +1,8 @@
 # SAM engineering rules
 
+## Current architecture authority (L3-R1, approved)
+Library `/SAM/` TWINMOD v1.2 L3-R1 is current: `src/l3/` is the active product source. Pages installs or replaces the single Loader `SAM.js` manually; Loader performs normal SAM updates; downloadable SAM manages Apps. No independent Updater, Loader self-update, mandatory A/B or general disaster-recovery subsystem. Older DTRF and SAM-17–27 architecture/specific round instructions below are historical evidence, not current task dependencies. Preserve all history and existing publication authorization/immutability, separate test/official channels, and real-device safety requirements. Exact Release and Pages deployment still require approval. See `src/l3/README.md`.
+
 Library SAM config, requirements, tasks, research and record are the authority for scope and acceptance under DTRF v1.0.
 
 - ChatGPT or Codex may implement an authorized task; one executor per delivery. Direct repository changes do not require Issues or REQUEST/RESULT/REVIEW messages. Issues are optional for defects or cross-agent coordination.

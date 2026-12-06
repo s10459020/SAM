@@ -1,0 +1,26 @@
+{
+  "id": 102,
+  "draft": false,
+  "prerelease": true,
+  "published_at": "2026-12-01T00:00:00Z",
+  "tag_name": "sam-manager-l3-test-v0.0.2",
+  "target_commitish": "630739e4b4dec6d568dae95313db9f57ce0ed005",
+  "assets": [
+    {
+      "id": 1021,
+      "name": "sam-manager-l3-test.js",
+      "state": "uploaded",
+      "size": 433,
+      "digest": "sha256:a44811e66d4b5b17b79a817d145d927adacb765ebea56d0430a356bdd3f3132a",
+      "url": "https://api.github.com/repos/s10459020/SAM/releases/assets/1021"
+    },
+    {
+      "id": 1022,
+      "name": "sam-manager-l3-test.manifest.json",
+      "state": "uploaded",
+      "size": 398,
+      "digest": "sha256:f965efc8dfe115e3b1f4235294eeb0b69d8acd1372dec13c56e4f05e9ebb0f9a",
+      "url": "https://api.github.com/repos/s10459020/SAM/releases/assets/1022"
+    }
+  ]
+}
