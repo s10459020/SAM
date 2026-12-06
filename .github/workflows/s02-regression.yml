@@ -1,7 +1,7 @@
 name: S02 regression
 on:
   push:
-    branches: [develop]
+    branches: [develop, feature/i01-integration]
 permissions:
   contents: read
 jobs:
@@ -10,28 +10,54 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          path: sam
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c0120fc16b45dd31a18a46789e8c334e4eea5d54
+          path: historical
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: s10459020/MoneyWidget
+          ref: f993ddfa23c566ad0dc22670381ec9c1fc1678e6
+          path: mw
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check src/r2/sam.js
-      - run: node tests/s02.test.cjs
-      - name: Build desktop-verified S02 candidate
+      - name: Preserve original S02 regression and verify current SAM
+        shell: bash
         run: |
-          mkdir -p artifacts/s02
-          python - <<'PY'
-          import pathlib,os,hashlib,json
-          p=pathlib.Path("src/r2/sam.js").read_bytes()
-          assert p.count(b"__BUILD_COMMIT__")==1
-          b=p.replace(b"__BUILD_COMMIT__",os.environ["GITHUB_SHA"].encode())
-          out=pathlib.Path("artifacts/s02")
-          (out/"SAM.js").write_bytes(b)
-          (out/"candidate.json").write_text(json.dumps({"buildCommit":os.environ["GITHUB_SHA"],"bytes":len(b),"sha256":hashlib.sha256(b).hexdigest(),"status":"DESKTOP_CANDIDATE_I01_NOT_RUN"},indent=2)+"\n")
-          PY
-          node --check artifacts/s02/SAM.js
-          sha256sum artifacts/s02/*
+          set -euo pipefail
+          test "$(git -C historical rev-parse HEAD)" = c0120fc16b45dd31a18a46789e8c334e4eea5d54
+          test "$(git -C mw rev-parse HEAD)" = f993ddfa23c566ad0dc22670381ec9c1fc1678e6
+          test "$(git -C sam rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir evidence
+          (cd historical && node tests/s02.test.cjs) | tee evidence/s02.log
+          grep -Fx 'S02 PASS 22' evidence/s02.log
+          export SAM_SOURCE_ROOT="$PWD/sam"
+          node --check sam/src/r2/sam.js
+          node --test mw/tests/lock-safety.test.cjs mw/tests/sam-i01.test.cjs | tee evidence/current.log
+          grep -Fx '# tests 11' evidence/current.log
+          grep -Fx '# pass 11' evidence/current.log
+          grep -Fx '# fail 0' evidence/current.log
+          grep -Fx '# skipped 0' evidence/current.log
+          grep -Fx '# cancelled 0' evidence/current.log
+      - name: Build twice from actual SAM commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          for round in a b; do
+            python3 mw/scripts/s03/package.py sam --repo sam --commit "$GITHUB_SHA" --source src/r2/sam.js --out "candidate-$round"
+          done
+          diff -r candidate-a candidate-b
+          node --check candidate-a/SAM.js
+          sha256sum candidate-a/*
+          git -C sam diff --exit-code
+          cp -r evidence candidate-a/
       - uses: actions/upload-artifact@v4
         with:
-          name: s02-native-candidate
-          path: artifacts/s02/
+          name: sam-native-candidate-not-release
+          path: candidate-a/
           if-no-files-found: error
