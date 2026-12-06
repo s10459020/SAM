@@ -1,0 +1,22 @@
+'use strict';
+const {sha256Hex}=require('./baseline');
+const {canonical}=require('./transaction');
+const REPO='s10459020/SAM', ID=1483096369, API='https://api.github.com', ROOT=API+'/repos/'+REPO;
+const must=(v,m)=>{if(!v)throw Error(m)};
+const eq=(a,b)=>canonical(a)===canonical(b);
+const pos=n=>Number.isSafeInteger(n)&&n>0;
+const hex=(s,n)=>typeof s==='string'&&s.length===n&&/^[a-f0-9]+$/.test(s);
+const ver=s=>typeof s==='string'&&/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(s)&&s.split('.').every(x=>Number.isSafeInteger(+x));
+function compare(a,b){must(ver(a)&&ver(b),'VERSION');for(let i=0;i<3;i++){const x=+a.split('.')[i],y=+b.split('.')[i];if(x!==y)return x>y?1:-1}return 0}
+const allowed=u=>typeof u==='string'&&/^https:\/\/(api\.github\.com|github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)(\/|$)/.test(u);
+function source(p,ch){must(['official','test'].includes(ch),'CHANNEL');const stem='sam-manager-'+ch, prefix=stem+'-v';
+const url=id=>ROOT+'/releases/assets/'+id;
+async function req(u,accept,max){must(allowed(u),'URL');const r=await p.request(u,accept);must(r&&r.status===200&&allowed(r.url)&&Array.isArray(r.bytes)&&r.bytes.length<=max,'HTTP');return r.bytes}
+const get=async(u,max=131072)=>JSON.parse(p.decode(await req(u,'application/vnd.github+json',max)));
+function asset(r,name,max){const a=r.assets.filter(x=>x.name===name);must(a.length===1,'ASSET_UNIQUE');const v=a[0];must(pos(v.id)&&v.state==='uploaded'&&pos(v.size)&&v.size<=max&&typeof v.digest==='string'&&v.digest.startsWith('sha256:')&&hex(v.digest.slice(7),64)&&v.url===url(v.id),'ASSET');return {id:v.id,name,bytes:v.size,sha256:v.digest.slice(7)}}
+function target(r){must(r&&pos(r.id)&&r.draft===false&&r.prerelease===(ch==='test')&&typeof r.published_at==='string'&&r.published_at.length&&Array.isArray(r.assets),'RELEASE');must(typeof r.tag_name==='string'&&r.tag_name.startsWith(prefix)&&ver(r.tag_name.slice(prefix.length))&&hex(r.target_commitish,40),'TAG');const a=asset(r,stem+'.js',131072),m=asset(r,stem+'.manifest.json',8192);must(a.id!==m.id,'ASSET_ID');return {component:'manager',packageId:'sam',channel:ch,version:r.tag_name.slice(prefix.length),buildCommit:r.target_commitish,tag:r.tag_name,repository:REPO,repositoryId:ID,releaseId:r.id,asset:a,manifest:m,api:1}}
+async function bytes(a,max){const b=await req(url(a.id),'application/octet-stream',max);must(b.length===a.bytes&&sha256Hex(b)===a.sha256,'HASH');return b}
+async function verify(t){const repo=await get(API+'/repositories/'+ID);must(repo.id===ID&&repo.full_name===REPO&&repo.private===false,'REPO');must(eq(target(await get(ROOT+'/releases/'+t.releaseId)),t),'TARGET_DRIFT');const ref=await get(ROOT+'/git/ref/tags/'+t.tag,8192);must(ref.ref==='refs/tags/'+t.tag&&ref.object?.type==='commit'&&ref.object.sha===t.buildCommit,'TAG_REF');const m=JSON.parse(p.decode(await bytes(t.manifest,8192)));must(m.schema==='sam-manager-release/v1'&&m.component==='manager'&&m.packageId==='sam'&&m.channel===ch&&m.version===t.version&&m.buildCommit===t.buildCommit&&m.releaseTag===t.tag&&m.api===1&&eq(m.anchorApi,{min:1,maxExclusive:2})&&m.appUpdaterApi===1&&m.platform==='scriptable-ios'&&eq(m.asset,{name:t.asset.name,bytes:t.asset.bytes,sha256:t.asset.sha256}),'MANIFEST');return bytes(t.asset,131072)}
+async function discover(current){let done=false,rs=[];for(let page=1;page<=10;page++){const a=await get(ROOT+'/releases?per_page=30&page='+page,1048576);must(Array.isArray(a)&&a.length<=30,'LIST');for(const r of a)if(r.draft===false&&r.prerelease===(ch==='test')&&typeof r.tag_name==='string'&&r.tag_name.startsWith(prefix))rs.push(target(r));if(a.length<30){done=true;break}}must(done,'LATEST_NOT_PROVEN');rs.sort((a,b)=>compare(b.version,a.version));if(!rs.length)return null;must(rs.length<2||rs[0].version!==rs[1].version,'DUPLICATE_VERSION');const t=rs[0];if(current){const c=compare(t.version,current.version);must(c>=0,'DOWNGRADE');if(c===0){if(current.releaseId===undefined){must(current.component===t.component&&current.packageId===t.packageId&&current.channel===t.channel&&current.buildCommit===t.buildCommit&&current.api===t.api&&eq(current.asset,{name:t.asset.name,bytes:t.asset.bytes,sha256:t.asset.sha256}),'SAME_VERSION_DRIFT');await verify(t)}else must(eq(t,current),'SAME_VERSION_DRIFT');return null}}await verify(t);return t}
+return {discover,verify}}
+module.exports={source,compare,allowed,ID,REPO};

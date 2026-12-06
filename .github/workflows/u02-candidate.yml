@@ -1,0 +1,91 @@
+name: U02 isolated manager candidate (no publication)
+on:
+  push:
+    branches: [feature/u02-self-update]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: sam
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c0120fc16b45dd31a18a46789e8c334e4eea5d54
+          path: old-sam
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: s10459020/MoneyWidget
+          ref: 74d10c10e684d060eb87b32c3ea2181597737ab9
+          path: old-mw
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: s10459020/MoneyWidget
+          ref: f2ff0bb40cbafcf5b76e6fd4af8c9a1c48ce3872
+          path: mw
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Fixed historical regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C sam rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C old-sam rev-parse HEAD)" = c0120fc16b45dd31a18a46789e8c334e4eea5d54
+          test "$(git -C old-mw rev-parse HEAD)" = 74d10c10e684d060eb87b32c3ea2181597737ab9
+          test "$(git -C mw rev-parse HEAD)" = f2ff0bb40cbafcf5b76e6fd4af8c9a1c48ce3872
+          mkdir evidence
+          (cd old-sam && node tests/s02.test.cjs) | tee evidence/s02.log
+          grep -Fx 'S02 PASS 22' evidence/s02.log
+          (cd old-mw && npm run check) | tee evidence/old-mw.log
+      - name: Current MoneyWidget paired regression against updated manager engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p sam-shim/src/r2
+          cp sam/src/u02/manager-engine.js sam-shim/src/r2/sam.js
+          export SAM_SOURCE_ROOT="$PWD/sam-shim"
+          (cd mw && python3 scripts/build_template.py --check && node --test tests/engine.test.cjs tests/storage.test.cjs tests/i01.test.cjs tests/lock-safety.test.cjs tests/sam-i01.test.cjs) | tee evidence/paired.log
+          grep -Fx '# pass 31' evidence/paired.log
+          grep -Fx '# fail 0' evidence/paired.log
+      - name: Reproducible candidate and exact real app fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 mw/scripts/s03/package.py mw --repo mw --commit f2ff0bb40cbafcf5b76e6fd4af8c9a1c48ce3872 --source src/r2/moneywidget.template.js --schema-json src/r2/data-schema.json --version 0.1.1 --channel test --out mw-fixture
+          test "$(sha256sum mw-fixture/sam-app-moneywidget-test.js | cut -d' ' -f1)" = 067a9f138884ad076d3cc9e7691b664d31fc6d95e42ab81bc9c2388440af4390
+          mkdir -p sam/src/u02/fixtures
+          cp mw-fixture/sam-app-moneywidget-test.js sam/src/u02/fixtures/moneywidget-v011.js
+          cp mw-fixture/sam-app-moneywidget-test.manifest.json sam/src/u02/fixtures/moneywidget-v011.manifest.json
+          export U02_BUILD_COMMIT="$GITHUB_SHA"
+          cd sam/src/u02
+          python3 build.py build-a
+          python3 build.py build-b
+          diff -r build-a build-b
+          for f in build-a/*.js; do node --check "$f"; done
+          (cd build-a && sha256sum *) > ../../../evidence/u02-sha256.txt
+      - name: D01-D10 tests against actual generated bundles
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd sam/src/u02 && node --test test.cjs queue.test.cjs remote.test.cjs native.test.cjs) | tee evidence/u02.log
+          grep -Fx '# fail 0' evidence/u02.log
+          grep -Fx '# cancelled 0' evidence/u02.log
+          grep -Fx '# skipped 0' evidence/u02.log
+          git -C sam diff --exit-code
+          git -C mw diff --exit-code
+      - uses: actions/upload-artifact@v4
+        with:
+          name: u02-fixed-candidate-not-release
+          path: |
+            sam/src/u02/build-a/
+            evidence/
+          if-no-files-found: error
