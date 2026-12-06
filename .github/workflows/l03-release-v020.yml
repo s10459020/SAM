@@ -1,4 +1,4 @@
-name: L03 approved v0.2.0 release
+name: L03 anonymous audit and fixed Pages commit
 on:
   push:
     branches: [feature/l03-release-v020]
@@ -22,22 +22,6 @@ jobs:
           path: candidate
           run-id: 47717948390
           github-token: ${{ github.token }}
-      - name: Publish exact approved test assets only
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = '8a52259d9818c6535a0cd90c93d99d6a42becb03'
-          test "$(gh api repos/s10459020/SAM/git/ref/heads/develop --jq .object.sha)" = '8a52259d9818c6535a0cd90c93d99d6a42becb03'
-          test "$(gh api repos/s10459020/SAM --jq .id)" = 1483096369
-          cd candidate/release
-          sha256sum -c <<'HASHES'
-          7ab07bd8cdcd2ea7050c3c50c5c827eda003a6345e815279af3ebf840a37ea84  sam-manager-l3-test.js
-          abc86cb06086f4e3ab69d83f29a6c03cecb3364e49731a0315435a9e4baa6762  sam-manager-l3-test.manifest.json
-          HASHES
-          TAG=sam-manager-l3-test-v0.2.0
-          # gh release create creates the tag at the specified commit; no overwrite.
-          gh release create "$TAG" sam-manager-l3-test.js sam-manager-l3-test.manifest.json --repo s10459020/SAM --target '8a52259d9818c6535a0cd90c93d99d6a42becb03' --prerelease --latest=false --title 'SAM v0.2.0 (test)' --notes 'First L3 test release. Loader ABI sam-loader/v1. Install using the approved SAM Pages installer after its deployment. Not an official-channel release.'
       - name: Verify anonymous discovery and both asset routes
         run: |
           set -euo pipefail
@@ -50,7 +34,7 @@ jobs:
             return {status:r.status,url:r.url,bytes:Array.from(new Uint8Array(await r.arrayBuffer()))};
           }};
           (async()=>{
-            const s=source(p,'test',()=>{}), t=await s.discover(null);
+            const s=source(p,'test',()=>{}); let t=null; for(let i=0;i<8&&!t;i++){t=await s.discover(null);if(!t)await new Promise(r=>setTimeout(r,5000));} assert.ok(t,'Public release not discoverable');
             assert.equal(t.tag,'sam-manager-l3-test-v0.2.0');assert.equal(t.buildCommit,'8a52259d9818c6535a0cd90c93d99d6a42becb03');
             const b=await s.verify(t);
             assert.deepEqual(Buffer.from(b),fs.readFileSync('candidate/release/'+t.asset.name));
@@ -69,3 +53,25 @@ jobs:
             console.log('PASS actual anonymous Loader discovery/verify, official isolation, release',t.releaseId);
           })().catch(e=>{console.error(e);process.exit(1)});
           JS
+      - name: Prepare exact Pages commit without deploying
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/s10459020/SAM/git/ref/heads/gh-pages --jq .object.sha)" = 'f359e44547e93adc9ceb3437648d1be624204b05'
+          python <<'PY'
+          import hashlib,json,pathlib,subprocess
+          repo='repos/s10459020/SAM'
+          files={'SAM.js':'a98ff7494cf924bf0b8cf6793513947c365bbe5fc338b6dc73a2b2428b33a36a','index.html':'1b01cdf47c01d6eb7527a5c4961c920ce539f9109ad317ae38956e0d3d727748','loader-manifest.json':'878e43cecb775f317f9ba71bbc1db3b91f5e5d30d557c8114ca98dabbd6a128d'}
+          def api(path,data):
+              return json.loads(subprocess.check_output(['gh','api','--method','POST',repo+path,'--input','-'],input=json.dumps(data).encode()))
+          entries=[]
+          for name,sha in files.items():
+              b=(pathlib.Path('candidate/pages')/name).read_bytes()
+              assert hashlib.sha256(b).hexdigest()==sha
+              entries.append(dict(path=name,mode='100644',type='blob',content=b.decode('utf-8')))
+          tree=api('/git/trees',dict(base_tree='22cd54906d02c8ea04c4ab7da018e3c02a391ed8',tree=entries))
+          commit=api('/git/commits',dict(message='L03: approved v0.2.0 test installer',tree=tree['sha'],parents=['f359e44547e93adc9ceb3437648d1be624204b05']))
+          print('PAGES_TREE',tree['sha'])
+          print('PAGES_COMMIT',commit['sha'])
+          PY
