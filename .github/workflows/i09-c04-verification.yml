@@ -8,7 +8,7 @@ permissions:
 jobs:
   verify:
     if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/i09-c04-verification'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
