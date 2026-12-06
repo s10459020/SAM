@@ -1,7 +1,7 @@
 name: U02 isolated manager candidate (no publication)
 on:
   push:
-    branches: [feature/u02-self-update]
+    branches: [feature/u02-self-update, develop]
 permissions:
   contents: read
 jobs:
