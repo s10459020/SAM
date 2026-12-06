@@ -1,0 +1,141 @@
+name: I01 exact SAM manager test publication
+on:
+  push:
+    branches: [feature/i01-manager-test-016]
+    paths: ['.github/workflows/i01-manager-test-016.yml']
+permissions: {}
+concurrency:
+  group: i01-manager-test-016
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository_id == '1483096369' && github.ref == 'refs/heads/feature/i01-manager-test-016' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      REPO: s10459020/SAM
+      TARGET: 12dfb9603100ff6193ac16cd625d720884966a9c
+      TAG: sam-manager-test-v0.1.6
+      JS: sam-manager-test.js
+      MF: sam-manager-test.manifest.json
+    steps:
+      - name: Exact preflight and approved artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence payload
+          gh api "repos/$REPO" > evidence/repo.json
+          jq -e '.id==1483096369 and .full_name=="s10459020/SAM" and .private==false' evidence/repo.json
+          test "$(gh api "repos/$REPO/git/ref/heads/develop" --jq .object.sha)" = "$TARGET"
+          test "$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)" = e49a253ee515070f0b9a9744e3e25774cf849bbd
+          gh api "repos/$REPO/actions/runs/47621828543" > evidence/ci.json
+          jq -e --arg c "$TARGET" '.id==47621828543 and .head_sha==$c and .head_branch=="develop" and .status=="completed" and .conclusion=="success"' evidence/ci.json
+          gh api "repos/$REPO/actions/artifacts/15975159388" > evidence/artifact.json
+          jq -e --arg c "$TARGET" '.id==15975159388 and .expired==false and .size_in_bytes==201890 and .digest=="sha256:fa124acd73a8df9f141405855e63e5a8edbf06da0bc8d04a76a0f2eb07478fc9" and .workflow_run.head_sha==$c and .workflow_run.head_branch=="develop"' evidence/artifact.json
+          gh api "repos/$REPO/actions/artifacts/15975159388/zip" > original.zip
+          echo 'fa124acd73a8df9f141405855e63e5a8edbf06da0bc8d04a76a0f2eb07478fc9  original.zip' | sha256sum -c -
+          unzip -t original.zip
+          unzip -p original.zip sam/src/u02/build-a/manager-test-0.1.6.js > "payload/$JS"
+          unzip -p original.zip sam/src/u02/build-a/manager-test-0.1.6.manifest.json > "payload/$MF"
+          test "$(wc -c < "payload/$JS")" -eq 70852
+          test "$(wc -c < "payload/$MF")" -eq 514
+          (cd payload; printf '%s\n' 'ef670aef417002a227bbd72109a2267e345372ddb2cf8c64ece82321d43881d1  sam-manager-test.js' 'dc710d4c3226d734d32daafa9004c5cbd5b9035f57bff3e6abb1b5350577fee6  sam-manager-test.manifest.json' | sha256sum -c -)
+          jq -e --arg c "$TARGET" --arg t "$TAG" '.schema=="sam-manager-release/v1" and .component=="manager" and .packageId=="sam" and .channel=="test" and .version=="0.1.6" and .buildCommit==$c and .releaseTag==$t and .api==1 and .anchorApi=={min:1,maxExclusive:2} and .appUpdaterApi==1 and .platform=="scriptable-ios" and .asset=={name:"sam-manager-test.js",bytes:70852,sha256:"ef670aef417002a227bbd72109a2267e345372ddb2cf8c64ece82321d43881d1"}' "payload/$MF"
+          # Full bounded lists. Conservative: any prior test manager tag/release stops, no overwrite.
+          for endpoint in releases tags; do
+            complete=0
+            for page in $(seq 1 10); do
+              gh api "repos/$REPO/$endpoint?per_page=30&page=$page" > "evidence/$endpoint-$page.json"
+              n=$(jq -er 'if type=="array" and length<=30 then length else error("list") end' "evidence/$endpoint-$page.json")
+              if [ "$n" -lt 30 ]; then complete=1; break; fi
+            done
+            test "$complete" -eq 1
+          done
+          jq -s 'add' evidence/releases-*.json > evidence/releases-before.json
+          jq -s 'add' evidence/tags-*.json > evidence/tags-before.json
+          jq -e 'all(.[]; (.tag_name|startswith("sam-manager-test-"))|not)' evidence/releases-before.json
+          jq -e 'all(.[]; (.name|startswith("sam-manager-test-"))|not)' evidence/tags-before.json
+          gh api "repos/$REPO/git/matching-refs/tags/$TAG" > evidence/refs-before.json
+          jq -e 'length==0' evidence/refs-before.json
+          gh api repos/s10459020/MoneyWidget/releases/470918031 > evidence/mw-before.json
+          jq -e '.id==470918031 and .tag_name=="sam-app-moneywidget-test-v0.1.1" and .target_commitish=="f2ff0bb40cbafcf5b76e6fd4af8c9a1c48ce3872" and .draft==false and .prerelease==true and (.assets|length)==2 and any(.assets[];.id==839575895 and .size==55065 and .digest=="sha256:067a9f138884ad076d3cc9e7691b664d31fc6d95e42ab81bc9c2388440af4390") and any(.assets[];.id==839575946 and .size==566 and .digest=="sha256:a252801d0103d674dfe29f42c80061bc66314e9826a44e46d5fba41437564b30")' evidence/mw-before.json
+          for id in 839575895 839575946; do
+            gh api -H 'Accept: application/octet-stream' "repos/s10459020/MoneyWidget/releases/assets/$id" > "evidence/mw-$id.bin"
+          done
+          (cd evidence; printf '%s\n' '067a9f138884ad076d3cc9e7691b664d31fc6d95e42ab81bc9c2388440af4390  mw-839575895.bin' 'a252801d0103d674dfe29f42c80061bc66314e9826a44e46d5fba41437564b30  mw-839575946.bin' | sha256sum -c -)
+      - name: Create exact tag and draft, verify bytes, publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$REPO/git/ref/heads/develop" --jq .object.sha)" = "$TARGET"
+          gh api "repos/$REPO/git/matching-refs/tags/$TAG" | jq -e 'length==0'
+          gh api --paginate "repos/$REPO/releases?per_page=30" --jq '.[]|.tag_name' > evidence/release-tags-recheck.txt
+          if grep -q '^sam-manager-test-' evidence/release-tags-recheck.txt; then exit 1; fi
+          gh api --method POST "repos/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$TARGET" > evidence/tag-created.json
+          jq -e --arg t "$TAG" --arg c "$TARGET" '.ref==("refs/tags/"+$t) and .object.type=="commit" and .object.sha==$c' evidence/tag-created.json
+          gh api --method POST "repos/$REPO/releases" -f tag_name="$TAG" -f target_commitish="$TARGET" -f name='SAM Manager v0.1.6 (Test)' -f body='I01 isolated manager test prerelease; fixed U02 candidate; not official.' -F draft=true -F prerelease=true -f make_latest=false > evidence/draft-created.json
+          jq -e --arg t "$TAG" --arg c "$TARGET" '.id>0 and .tag_name==$t and .target_commitish==$c and .draft==true and .prerelease==true and (.assets|length)==0' evidence/draft-created.json
+          RID=$(jq -r .id evidence/draft-created.json)
+          for f in "$JS" "$MF"; do
+            curl --fail-with-body --silent --show-error --request POST --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' --header 'Content-Type: application/octet-stream' --data-binary "@payload/$f" "https://uploads.github.com/repos/$REPO/releases/$RID/assets?name=$f" > "evidence/upload-$f.json"
+          done
+          gh api "repos/$REPO/releases/$RID" > evidence/draft-readback.json
+          jq -e --arg t "$TAG" --arg c "$TARGET" --arg j "$JS" --arg m "$MF" '.tag_name==$t and .target_commitish==$c and .draft==true and .prerelease==true and (.assets|length)==2 and ([.assets[]|select(.name==$j and .size==70852 and .digest=="sha256:ef670aef417002a227bbd72109a2267e345372ddb2cf8c64ece82321d43881d1" and .state=="uploaded" and .id>0)]|length)==1 and ([.assets[]|select(.name==$m and .size==514 and .digest=="sha256:dc710d4c3226d734d32daafa9004c5cbd5b9035f57bff3e6abb1b5350577fee6" and .state=="uploaded" and .id>0)]|length)==1' evidence/draft-readback.json
+          for f in "$JS" "$MF"; do
+            id=$(jq -er --arg n "$f" '.assets[]|select(.name==$n)|.id' evidence/draft-readback.json)
+            gh api -H 'Accept: application/octet-stream' "repos/$REPO/releases/assets/$id" > "evidence/draft-$f"
+            cmp "payload/$f" "evidence/draft-$f"
+          done
+          test "$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$TARGET"
+          gh api --method PATCH "repos/$REPO/releases/$RID" -F draft=false -F prerelease=true -f make_latest=false > evidence/published.json
+          jq -e --arg t "$TAG" --arg c "$TARGET" '.id>0 and .tag_name==$t and .target_commitish==$c and .draft==false and .prerelease==true and .published_at!=null and (.assets|length)==2' evidence/published.json
+          jq '{id,tag_name,target_commitish,draft,prerelease,published_at,assets:[.assets[]|{id,name,size,digest}]}' evidence/published.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: i01-manager-release-operation
+          path: evidence/
+          if-no-files-found: error
+  anonymous:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 12dfb9603100ff6193ac16cd625d720884966a9c
+          path: sam
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Anonymous exact public bytes and actual discovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN
+          mkdir evidence
+          node <<'JS'
+          const assert=require('node:assert/strict'),fs=require('node:fs'),crypto=require('node:crypto');
+          const {source,allowed}=require('./sam/src/u02/remote.js');
+          const base='https://api.github.com/repos/s10459020/SAM',tag='sam-manager-test-v0.1.6',commit='12dfb9603100ff6193ac16cd625d720884966a9c';
+          const calls=[];async function request(u,accept){for(let i=0;i<8;i++){assert(allowed(u));const r=await fetch(u,{headers:{Accept:accept,'User-Agent':'I01-manager-anonymous-verification'},redirect:'manual',signal:AbortSignal.timeout(30000)});calls.push({url:new URL(u).origin+new URL(u).pathname,status:r.status,accept});if([301,302,303,307,308].includes(r.status)){u=new URL(r.headers.get('location'),u).href;continue}assert.equal(r.status,200);return {status:r.status,url:u,bytes:[...new Uint8Array(await r.arrayBuffer())]}}throw Error('redirect limit')}
+          const decode=b=>Buffer.from(b).toString('utf8'),json=async u=>JSON.parse(decode((await request(u,'application/vnd.github+json')).bytes)),hash=b=>crypto.createHash('sha256').update(Buffer.from(b)).digest('hex');
+          async function verifyRelease(repo,tag,commit,expected,fixedId){const b='https://api.github.com/repos/'+repo,r=await json(b+'/releases/tags/'+tag);if(fixedId)assert.equal(r.id,fixedId);assert(r.id>0);assert.equal(r.tag_name,tag);assert.equal(r.target_commitish,commit);assert.equal(r.draft,false);assert.equal(r.prerelease,true);assert(r.published_at);assert.equal(r.assets.length,2);const ref=await json(b+'/git/ref/tags/'+tag);assert.equal(ref.ref,'refs/tags/'+tag);assert.equal(ref.object.type,'commit');assert.equal(ref.object.sha,commit);const out=[];for(const [name,n,h,id] of expected){const matches=r.assets.filter(a=>a.name===name);assert.equal(matches.length,1);const a=matches[0];assert(a.id>0);if(id)assert.equal(a.id,id);assert.equal(a.state,'uploaded');assert.equal(a.size,n);assert.equal(a.digest,'sha256:'+h);assert.equal(a.url,b+'/releases/assets/'+a.id);assert.equal(a.browser_download_url,'https://github.com/'+repo+'/releases/download/'+tag+'/'+name);const api=await request(a.url,'application/octet-stream'),browser=await request(a.browser_download_url,'application/octet-stream');for(const bytes of [api.bytes,browser.bytes]){assert.equal(bytes.length,n);assert.equal(hash(bytes),h)}assert.deepEqual(api.bytes,browser.bytes);fs.writeFileSync('evidence/'+name,Buffer.from(api.bytes));out.push({id:a.id,name,bytes:n,sha256:h,api:true,browser:true})}return {releaseId:r.id,tag,commit,published_at:r.published_at,assets:out}}
+          (async()=>{const repo=await json('https://api.github.com/repositories/1483096369');assert.equal(repo.full_name,'s10459020/SAM');assert.equal(repo.id,1483096369);assert.equal(repo.private,false);const sam=await verifyRelease('s10459020/SAM',tag,commit,[['sam-manager-test.js',70852,'ef670aef417002a227bbd72109a2267e345372ddb2cf8c64ece82321d43881d1'],['sam-manager-test.manifest.json',514,'dc710d4c3226d734d32daafa9004c5cbd5b9035f57bff3e6abb1b5350577fee6']]);const seed={component:'manager',packageId:'sam',channel:'test',version:'0.1.5',buildCommit:commit,api:1,asset:{name:'sam-manager-test.js',bytes:70852,sha256:'6b7f6c240d14e992cb234c7c5c2227bf9a70a8076d8d6c81bfb80b157a54af62'}};const s=source({request,decode},'test'),t=await s.discover(seed);assert.equal(t.version,'0.1.6');assert.equal(t.releaseId,sam.releaseId);assert.equal(t.buildCommit,commit);assert.equal(t.asset.id,sam.assets[0].id);assert.equal(t.manifest.id,sam.assets[1].id);assert.equal(hash(await s.verify(t)),sam.assets[0].sha256);const official=await source({request,decode},'official').discover(null);assert.equal(official,null);const mw=await verifyRelease('s10459020/MoneyWidget','sam-app-moneywidget-test-v0.1.1','f2ff0bb40cbafcf5b76e6fd4af8c9a1c48ce3872',[['sam-app-moneywidget-test.js',55065,'067a9f138884ad076d3cc9e7691b664d31fc6d95e42ab81bc9c2388440af4390',839575895],['sam-app-moneywidget-test.manifest.json',566,'a252801d0103d674dfe29f42c80061bc66314e9826a44e46d5fba41437564b30',839575946]],470918031);const result={status:'ANONYMOUS_MANAGER_DISCOVERY_PASS',sam,discovery:t,official,mw,calls};fs.writeFileSync('evidence/verification.json',JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify({status:result.status,sam,official,mw},null,2))})().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: i01-manager-anonymous-verification
+          path: evidence/
+          if-no-files-found: error
