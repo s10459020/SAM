@@ -1,6 +1,0 @@
-PASS DOM event exact identity, one-shot consumption and action disabling
-PASS exact plan and confirm bridge
-PASS 4 real progress stages and cancel action
-PASS commit and handoff show no further writes; no false confirmation
-PASS new session DOM renders new version, no legacy Loader update instruction; no page errors
-TOTAL PASS 5 (Chromium, not iPhone)

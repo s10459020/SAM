@@ -5,7 +5,7 @@ p=Path(__file__).parent
 html=subprocess.check_output(['node','-e',"process.stdout.write(require('./src/page').page('SAM 管理中心'))"],cwd=p,text=True)
 frames=json.loads((p/'gui-frames.json').read_text()); errors=[]
 with sync_playwright() as w:
- browser=w.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox'])
+ browser=w.chromium.launch(**({'executable_path':'/usr/bin/chromium'} if Path('/usr/bin/chromium').exists() else {}),headless=True,args=['--no-sandbox'])
  page=browser.new_page(viewport={'width':390,'height':844});page.on('pageerror',lambda e:errors.append(str(e)))
  page.set_content(html)
  def render(f):

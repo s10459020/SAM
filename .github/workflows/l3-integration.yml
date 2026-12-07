@@ -1,13 +1,13 @@
 name: L3 product integration (read-only candidate)
 on:
   push:
-    branches: [feature/l03-l3-integration, feature/l04-startup-fix, feature/l04-r2-startup-ui, feature/l04-r3-manager-ui, feature/l09-gui-lab, feature/l04-loader-progress-r4, develop]
-    paths: ['src/l3/**', '.github/workflows/l3-integration.yml']
+    branches: [feature/l03-l3-integration, feature/l04-startup-fix, feature/l04-r2-startup-ui, feature/l04-r3-manager-ui, feature/l09-gui-lab, feature/l04-loader-progress-r4, feature/self-r1-l10, develop]
+    paths: ['src/l3/**', 'src/self-r1/**', '.github/workflows/l3-integration.yml']
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.repository == 's10459020/SAM'
+    if: github.repository == 's10459020/SAM' && github.ref != 'refs/heads/feature/self-r1-l10'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -33,4 +33,32 @@ jobs:
         with:
           name: l03-candidate
           path: ${{ runner.temp }}/l03-candidate
+          if-no-files-found: error
+  verify-self-r1:
+    if: github.repository == 's10459020/SAM' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/feature/self-r1-l10')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Browser test dependency
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Build and verify SELF-R1 fixed seed and installer
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python src/self-r1/ci.py --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/self-r1-candidate"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: self-r1-candidate
+          path: ${{ runner.temp }}/self-r1-candidate
           if-no-files-found: error
