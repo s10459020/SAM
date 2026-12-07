@@ -1,0 +1,60 @@
+name: SELF-R1 v0.3.0 approved Test publication
+on:
+  push:
+    branches: [feature/self-r1-publication-v0.3.0]
+    paths: ['.github/workflows/self-r1-publication-v030.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: self-r1-publication-v030
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/self-r1-publication-v0.3.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: s10459020/SAM
+      TARGET: 0b4ce8fff2fd93b1983736c513d3243ccfcba0a6
+      TAG: sam-manager-l3-v2-test-v0.3.0
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: self-r1-candidate
+          run-id: 47765861545
+          github-token: ${{ github.token }}
+          repository: s10459020/SAM
+          path: candidate
+      - name: Verify approved exact source and publish Test seed
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(cat candidate/commit.txt)" = "$TARGET"
+          test "$(gh api repos/$GH_REPO/git/ref/heads/develop --jq .object.sha)" = "$TARGET"
+          cd candidate/release
+          test "$(wc -c < sam-manager-l3-v2-test.js)" -eq 54524
+          test "$(wc -c < sam-manager-l3-v2-test.manifest.json)" -eq 469
+          sha256sum -c <<'HASHES'
+          67508f6f275a036391a8b51f6e145faacf218a8ef65623be469d8678debaaea9  sam-manager-l3-v2-test.js
+          7f81aa818a7f8a37f5235983bc5d29ea2b085b276903d65f338a4c6c920ec099  sam-manager-l3-v2-test.manifest.json
+          HASHES
+          # Refuse any already-existing tag or release, and refuse non-404 lookup errors.
+          for endpoint in "git/ref/tags/$TAG" "releases/tags/$TAG"; do
+            if gh api "repos/$GH_REPO/$endpoint" >/tmp/lookup 2>/tmp/lookup-error; then
+              echo "Existing tag/release: $endpoint"; exit 1
+            fi
+            grep -q 'HTTP 404' /tmp/lookup-error
+          done
+          gh release create "$TAG" sam-manager-l3-v2-test.js sam-manager-l3-v2-test.manifest.json --target "$TARGET" --prerelease --latest=false --title "SAM Manager v0.3.0 Test (Loader ABI v2)" --notes "Approved SELF-R1 Test seed. Requires Loader ABI v2. Manager-driven self-update; one-time migration from R4. iPhone validation pending. Not Official."
+          test "$(gh api repos/$GH_REPO/git/ref/tags/$TAG --jq .object.sha)" = "$TARGET"
+          # Anonymous public downloads are ordinary product release verification.
+          env -u GH_TOKEN -u GITHUB_TOKEN curl --fail --silent --show-error --location --retry 3 --max-time 60 "https://api.github.com/repos/$GH_REPO/releases/tags/$TAG" -o /tmp/release.json
+          jq -e --arg tag "$TAG" '.tag_name==$tag and .prerelease==true and .draft==false and (.assets|length)==2' /tmp/release.json
+          jq '{id,tag_name,target_commitish,prerelease,draft,assets:[.assets[]|{id,name,size,digest,browser_download_url}]}' /tmp/release.json
+          for file in sam-manager-l3-v2-test.js sam-manager-l3-v2-test.manifest.json; do
+            env -u GH_TOKEN -u GITHUB_TOKEN curl --fail --silent --show-error --location --retry 3 --max-time 60 "https://github.com/$GH_REPO/releases/download/$TAG/$file" -o "/tmp/$file"
+            cmp "$file" "/tmp/$file"
+            echo "PUBLIC RELEASE CMP PASS $file"
+          done
