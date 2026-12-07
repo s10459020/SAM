@@ -38,6 +38,10 @@ async function runProbe({makeRPC,nonce,environment=[]}){const out={scope:'synthe
  }catch(e){out.result='UNQUALIFIED';out.error=String(e)}
  out.limitations=['Repeat in a new Scriptable execution to check persistence.','Same-process WebViews do not establish app/extension shared storage or crash durability.','No production data or write authorization.'];return out;
 }
+// WebKit evaluates the immediate result as well as asynchronous callbacks.
+ // The only values crossing this bridge are primitive strings, never a Promise.
+function startCode(id,q){return '(()=>{const slot={id:'+JSON.stringify(id)+',result:""};window.__samL11Probe=slot;('+transaction.toString()+')('+JSON.stringify({...q,db:DB})+').then(v=>{slot.result=JSON.stringify({ok:true,value:v})},e=>{slot.result=JSON.stringify({ok:false,error:String(e)})});return "STARTED"})()'}
+function readCode(id){return '(()=>{const s=window.__samL11Probe;return s&&s.id==='+JSON.stringify(id)+'?s.result:"STALE"})()'}
 async function nativeProbe({WebView,nonce,schedule}){
  const bounded=async work=>{let stop;try{return await Promise.race([Promise.resolve().then(work),new Promise((_,reject)=>{stop=schedule(5000,()=>reject(Error('PROBE_TIMEOUT')))})])}finally{stop?.()}};
  const environment=[];
@@ -48,7 +52,21 @@ async function nativeProbe({WebView,nonce,schedule}){
  await bounded(()=>w.loadHTML('<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><title>SAM transaction</title>',ORIGIN+'/'));
  info.stage='ORIGIN';info.origin=await bounded(()=>w.evaluateJavaScript('location.origin',false));if(info.origin!==ORIGIN)throw Error('ORIGIN_UNAVAILABLE: '+info.origin);
  info.stage='IDB_AVAILABLE';info.indexedDB=await bounded(()=>w.evaluateJavaScript('typeof indexedDB !== "undefined"',false));if(info.indexedDB!==true)throw Error('IDB_UNAVAILABLE');info.stage='READY';
- return async q=>{const code='('+transaction.toString()+')('+JSON.stringify({...q,db:DB})+').then(v=>completion({ok:true,value:v}),e=>completion({ok:false,error:String(e)}))';const r=await bounded(()=>w.evaluateJavaScript(code,true));if(!r?.ok)throw Error(r?.error||'UNKNOWN_TRANSACTION');return r.value};
+ let sequence=0,active=false;
+ return async q=>{if(active)throw Error('RPC_BUSY');active=true;
+  const id=String(++sequence);info.lastRPC={kind:q.kind,stage:'START'};
+  try{
+   const started=await bounded(()=>w.evaluateJavaScript(startCode(id,q),false));if(started!=='STARTED')throw Error('RPC_START');
+   info.lastRPC.stage='POLL';const deadline=Date.now()+5000;
+   while(Date.now()<deadline){
+    const raw=await bounded(()=>w.evaluateJavaScript(readCode(id),false));
+    if(typeof raw!=='string'||raw==='STALE')throw Error('RPC_RESPONSE_TYPE');
+    if(raw){const r=JSON.parse(raw);info.lastRPC.stage='RESULT';if(r?.ok!==true)throw Error(r?.error||'UNKNOWN_TRANSACTION');return r.value}
+    await new Promise(resolve=>schedule(60,resolve));
+   }
+   throw Error('RPC_TIMEOUT');
+  }finally{active=false}
+ };
  };return runProbe({makeRPC,nonce,environment});
 }
-module.exports={nativeProbe,runProbe,transaction};
+module.exports={nativeProbe,runProbe,transaction,startCode,readCode};

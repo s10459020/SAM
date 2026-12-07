@@ -30,5 +30,33 @@ with sync_playwright() as w:
  f={**f,'app':{'status':'SAFE_STOP','error':'R2_MANAGER_LOCK_UNKNOWN'},'actions':['DIAGNOSE','REFRESH','EXIT'],'diagnostic':None};render(f);assert not page.locator('#diagnostic').is_visible();page.locator('[data-action=DIAGNOSE]').click();assert page.evaluate('window.takeEvent()')['action']=='DIAGNOSE'
  report={'diagnostic':'SAM-R2-D1','branch':'LOCK_PREFIX_MISMATCH','format':'UUID'};f={**f,'diagnostic':report,'actions':['DIAGNOSE','COPY_DIAGNOSTIC','REFRESH','EXIT']};render(f);assert json.loads(page.locator('#diagnostic').inner_text())==report;page.locator('[data-action=COPY_DIAGNOSTIC]').click();assert page.evaluate('window.takeEvent()')['action']=='COPY_DIAGNOSTIC';assert not errors;print('PASS SAFE_STOP diagnostic and explicit copy event, text-only report')
  report={'scope':'synthetic isolated database only','result':'UNQUALIFIED','environment':[{'stage':'LOAD_HTML'}]};f={**f,'diagnostic':report};render(f);assert page.locator('#probeCopy [data-action=COPY_DIAGNOSTIC]').inner_text()=='一鍵複製測試結果';assert page.locator('#actions [data-action=COPY_DIAGNOSTIC]').count()==0;page.locator('#probeCopy button').click();assert page.evaluate('window.takeEvent()')['action']=='COPY_DIAGNOSTIC';print('PASS probe result copy next to report')
+ # Real IndexedDB with the exact primitive-string bridge scripts. No network:
+ # route the isolated synthetic origin to a static local fixture.
+ origin='https://sam-l11-storage.invalid/'
+ context=browser.new_context();context.route(origin,lambda route:route.fulfill(status=200,content_type='text/html',body='<title>isolated probe</title>'))
+ a=context.new_page();b=context.new_page();a.goto(origin);b.goto(origin)
+ def start(p,q,id):
+  code=subprocess.check_output(['node','-e',"process.stdout.write(require('./src/idb-probe').startCode(process.argv[1],JSON.parse(process.argv[2])))",id,json.dumps(q)],cwd=Path(__file__).parent,text=True)
+  assert p.evaluate(code)=='STARTED'
+ def read(p,id):
+  code=subprocess.check_output(['node','-e',"process.stdout.write(require('./src/idb-probe').readCode(process.argv[1]))",id],cwd=Path(__file__).parent,text=True)
+  import time
+  for _ in range(100):
+   raw=p.evaluate(code);assert isinstance(raw,str) and raw!='STALE'
+   if raw:return json.loads(raw)
+   time.sleep(.03)
+  raise AssertionError('bridge poll timeout')
+ def rpc(p,q,id):
+  start(p,q,id);return read(p,id)
+ assert rpc(a,{'kind':'head'},'a0')['value']['revision']==-1
+ assert rpc(b,{'kind':'head'},'b0')['value']['revision']==-1
+ start(a,{'kind':'commit','expected':-1,'raw':'A'},'a1');start(b,{'kind':'commit','expected':-1,'raw':'B'},'b1')
+ results=[read(a,'a1'),read(b,'b1')];assert sorted(x['value']['status'] for x in results)==['COMMITTED','CONFLICT']
+ winner='A' if results[0]['value']['status']=='COMMITTED' else 'B'
+ c=context.new_page();c.goto(origin);assert rpc(c,{'kind':'read','revision':0},'c0')['value']==winner
+ aborted=rpc(c,{'kind':'commit','expected':0,'raw':'abort','abort':True},'c1');assert aborted['ok'] is False and 'TX_ABORTED' in aborted['error']
+ assert rpc(a,{'kind':'head'},'a2')['value']['revision']==0
+ assert rpc(b,{'kind':'commit','expected':-1,'raw':winner},'b2')['value']['status']=='ALREADY_COMMITTED'
+ context.close();print('PASS actual Chromium IndexedDB, primitive bridge, competing views, abort, retry')
  browser.close()
-print('TOTAL PASS 8 (Chromium, not iPhone)')
+print('TOTAL PASS 9 (Chromium, not iPhone)')
