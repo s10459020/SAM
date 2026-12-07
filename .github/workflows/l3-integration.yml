@@ -1,7 +1,7 @@
 name: L3 product integration (read-only candidate)
 on:
   push:
-    branches: [feature/l03-l3-integration, feature/l04-startup-fix, feature/l04-r2-startup-ui, feature/l04-r3-manager-ui, develop]
+    branches: [feature/l03-l3-integration, feature/l04-startup-fix, feature/l04-r2-startup-ui, feature/l04-r3-manager-ui, feature/l09-gui-lab, develop]
     paths: ['src/l3/**', '.github/workflows/l3-integration.yml']
 permissions:
   contents: read

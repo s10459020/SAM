@@ -1,7 +1,7 @@
 from pathlib import Path
 import argparse,hashlib,json,shutil,subprocess,os,sys,urllib.request,tempfile
 p=argparse.ArgumentParser();p.add_argument('--commit',required=True);p.add_argument('--out',required=True,type=Path);p.add_argument('--fixtures',type=Path);a=p.parse_args();root=Path(__file__).resolve().parent;out=a.out.resolve();out.mkdir(parents=True,exist_ok=True);logs=out/'logs';logs.mkdir(exist_ok=True)
-rel=json.loads((root/'release.json').read_text());assert rel['managerVersion']=='0.2.2' and rel['channel']=='test';version=rel['managerVersion'];manager_commit=rel.get('managerBuildCommit',a.commit)
+rel=json.loads((root/'release.json').read_text());assert rel['managerVersion']=='0.2.3' and rel['channel']=='test';version=rel['managerVersion'];manager_commit=rel.get('managerBuildCommit',a.commit)
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def run(label,args,cwd=root,env=None):
  print('START',label,flush=True)
@@ -38,7 +38,7 @@ subprocess.run(['node','--input-type=module','--check'],input=loader.read_bytes(
 run('loader-regression',['node','--test','tests/loader.test.cjs','tests/native.test.cjs'],root/'l01')
 run('manager-functional',['node','--test','tests/manager.test.cjs','tests/pair.test.cjs'],env={'SAM_PRODUCT_DIR':str(product),'SAM_OLD_PRODUCT_DIR':str(old_product)});
 for k in ('INSTALL','UPDATE','REMOVE','ROLLBACK'):run('manager-fault-'+k.lower(),['node','--test','tests/fault.test.cjs'],env={'FAULT_KIND':k})
-run('manager-browser',[sys.executable,'tests/browser.py']);run('progress-browser',[sys.executable,'tests/progress-browser.py']);run('product-identity',['node','--test','tests/product.test.cjs'],env={'SAM_PRODUCT_DIR':str(product),'SAM_BUILD_COMMIT':manager_commit})
+run('manager-browser',[sys.executable,'tests/browser.py']);run('gui-lab-browser',[sys.executable,'tests/gui-lab-browser.py']);run('progress-browser',[sys.executable,'tests/progress-browser.py']);run('product-identity',['node','--test','tests/product.test.cjs'],env={'SAM_PRODUCT_DIR':str(product),'SAM_BUILD_COMMIT':manager_commit})
 run('pages-build',[sys.executable,'pages.py','--loader',str(loader),'--manager-manifest',str(product/'sam-manager-l3-test.manifest.json'),'--loader-commit',a.commit,'--loader-sha',loader_sha,'--out',str(out/'pages')]);run('pages-browser',[sys.executable,'tests/pages.test.py',str(out/'pages')]);
 # Second Pages build proves exact fixed content, no timestamp.
 with tempfile.TemporaryDirectory() as d:
