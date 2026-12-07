@@ -1,0 +1,49 @@
+'use strict';
+// L11 isolated probe only. No FileManager, network, product state, or Script.complete.
+const DB='sam-l11-probe-shared-v1', ORIGIN='https://sam-l11-storage.invalid';
+function transaction(q){return new Promise((resolve,reject)=>{
+ const fail=e=>reject(Error(String(e?.message||e||'IDB_ERROR')));
+ if(q.db!=='sam-l11-probe-shared-v1')return fail('DB_SCOPE');
+ const o=indexedDB.open(q.db,1);
+ o.onerror=()=>fail(o.error);o.onblocked=()=>fail('DB_BLOCKED');
+ o.onupgradeneeded=()=>{for(const s of ['control','revisions','programs','appdata'])o.result.createObjectStore(s)};
+ o.onsuccess=()=>{const db=o.result;let tx,result;
+ try{tx=db.transaction(['control','revisions','programs','appdata'],q.kind==='commit'?'readwrite':'readonly');
+ const c=tx.objectStore('control'),r=tx.objectStore('revisions');
+ tx.oncomplete=()=>{db.close();resolve(result)};tx.onabort=()=>{db.close();fail(tx.error||'TX_ABORTED')};
+ const h=c.get('head');h.onsuccess=()=>{const n=h.result??-1;
+ if(q.kind==='head'){result={revision:n};return}
+ if(q.kind==='read'){const a=r.get(q.revision);a.onsuccess=()=>{result=a.result??null};return}
+ if(q.kind!=='commit'||!Number.isSafeInteger(q.expected)||q.expected< -1||typeof q.raw!=='string'||!q.raw.length){tx.abort();return}
+ const revision=q.expected+1,a=r.get(revision);a.onsuccess=()=>{
+ if(a.result!==undefined){result={status:a.result===q.raw?'ALREADY_COMMITTED':'CONFLICT',revision};return}
+ if(n!==q.expected){result={status:'CONFLICT'};return}
+ r.add(q.raw,revision);c.put(revision,'head');result={status:'COMMITTED',revision};if(q.abort===true)tx.abort();
+ }};
+ }catch(e){try{tx?.abort()}catch{}db.close();fail(e)}
+ };
+})}
+async function runProbe({makeRPC,nonce}){const out={scope:'synthetic isolated database only',run:nonce(),observations:{}},v=out.observations;
+ try{const a=await makeRPC(),b=await makeRPC(),first=await a({kind:'head'}),second=await b({kind:'head'});v.initial=[first.revision,second.revision];v.priorRun=first.revision>=0?await a({kind:'read',revision:first.revision}):null;
+ if(!Number.isSafeInteger(first.revision)||first.revision< -1||first.revision!==second.revision)throw Error('VIEWS_NOT_SHARED');
+ const expected=first.revision,rawA=JSON.stringify({run:out.run,writer:'A'}),rawB=JSON.stringify({run:out.run,writer:'B'});
+ v.race=await Promise.all([a({kind:'commit',expected,raw:rawA}),b({kind:'commit',expected,raw:rawB})]);
+ if(v.race.filter(x=>x.status==='COMMITTED').length!==1||v.race.filter(x=>x.status==='CONFLICT').length!==1)throw Error('NOT_EXCLUSIVE');
+ const winner=v.race[0].status==='COMMITTED'?rawA:rawB,c=await makeRPC();
+ v.reopen=await c({kind:'read',revision:expected+1});if(v.reopen!==winner)throw Error('READBACK');
+ try{await c({kind:'commit',expected:expected+1,raw:'aborted',abort:true});throw Error('ABORT_NOT_REJECTED')}catch(e){if(!String(e).includes('TX_ABORTED'))throw e;v.abortError=String(e)}
+ v.afterAbort=await a({kind:'head'});if(v.afterAbort.revision!==expected+1)throw Error('ABORT_VISIBLE');
+ v.retry=await b({kind:'commit',expected,raw:winner});if(v.retry.status!=='ALREADY_COMMITTED')throw Error('RETRY');
+ out.result='PASS_IN_THIS_PROCESS';
+ }catch(e){out.result='UNQUALIFIED';out.error=String(e)}
+ out.limitations=['Repeat in a new Scriptable execution to check persistence.','Same-process WebViews do not establish app/extension shared storage or crash durability.','No production data or write authorization.'];return out;
+}
+async function nativeProbe({WebView,nonce,schedule}){
+ const bounded=async work=>{let stop;try{return await Promise.race([Promise.resolve().then(work),new Promise((_,reject)=>{stop=schedule(5000,()=>reject(Error('PROBE_TIMEOUT')))})])}finally{stop?.()}};
+ const makeRPC=async()=>{const w=new WebView();w.shouldAllowRequest=()=>false;
+ await bounded(()=>w.loadHTML('<!doctype html><meta charset="utf-8"><title>SAM transaction</title>',ORIGIN+'/'));
+ const origin=await bounded(()=>w.evaluateJavaScript('location.origin',false));if(origin!==ORIGIN)throw Error('ORIGIN_UNAVAILABLE: '+origin);
+ return async q=>{const code='('+transaction.toString()+')('+JSON.stringify({...q,db:DB})+').then(v=>completion({ok:true,value:v}),e=>completion({ok:false,error:String(e)}))';const r=await bounded(()=>w.evaluateJavaScript(code,true));if(!r?.ok)throw Error(r?.error||'UNKNOWN_TRANSACTION');return r.value};
+ };return runProbe({makeRPC,nonce});
+}
+module.exports={nativeProbe,runProbe,transaction};
