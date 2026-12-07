@@ -1,12 +1,12 @@
 """Read-only integration CI. Generate, exercise and verify the real v2 product."""
 from pathlib import Path
-import argparse,hashlib,json,shutil,subprocess,sys,tempfile,os
+import argparse,hashlib,json,shutil,subprocess,sys,tempfile,os,urllib.request
 from product import build
 root=Path(__file__).resolve().parent
 q=argparse.ArgumentParser();q.add_argument('--commit',required=True);q.add_argument('--out',required=True,type=Path);a=q.parse_args();out=a.out.resolve();out.mkdir(parents=True,exist_ok=True);logs=out/'logs';logs.mkdir(exist_ok=True)
-def run(label,args,cwd):
+def run(label,args,cwd,env=None):
  print('START',label,flush=True)
- with (logs/(label+'.log')).open('w') as f:r=subprocess.run(args,cwd=cwd,stdout=f,stderr=subprocess.STDOUT,timeout=600)
+ with (logs/(label+'.log')).open('w') as f:r=subprocess.run(args,cwd=cwd,stdout=f,stderr=subprocess.STDOUT,timeout=600,env={**os.environ,**(env or {})})
  if r.returncode:print((logs/(label+'.log')).read_text()[-4000:]);raise SystemExit(r.returncode)
  print('PASS',label,flush=True)
 def data(d):return {str(f.relative_to(d)):f.read_bytes() for f in d.rglob('*') if f.is_file()}
@@ -14,9 +14,15 @@ with tempfile.TemporaryDirectory() as td:
  w=Path(td);test=w/'test';shutil.copytree(root,test,ignore=shutil.ignore_patterns('*.log','__pycache__','manager-fixture.js','seed-fixture.js','next-fixture.js','official-fixture.js','SAM.js','gui-frames.json'))
  run('loader-build',[sys.executable,'build.py'],test/'loader');loader=(test/'loader/SAM.js').read_bytes();run('loader-rebuild',[sys.executable,'build.py'],test/'loader');assert (test/'loader/SAM.js').read_bytes()==loader
  run('manager-build',[sys.executable,'build.py'],test/'manager');run('manager-bundle',['node','test-bundle.js'],test/'manager');run('manager-tests',['node','test.js'],test/'manager');run('manager-browser',[sys.executable,'browser-test.py'],test/'manager')
- run('fixture-build',[sys.executable,'build-fixtures.py'],test/'loader');run('loader-pair',['node','test.js'],test/'loader');run('lifecycle',['node','c04-lifecycle.js'],test/'loader');run('transition',['node','c05-transition.js'],test/'loader');run('write-faults',['node','c04-fault.js'],test/'loader');run('process-crash',['node','c04-crash.js'],test/'loader')
+ run('fixture-build',[sys.executable,'build-fixtures.py'],test/'loader');run('loader-pair',['node','test.js'],test/'loader');run('lifecycle',['node','c04-lifecycle.js'],test/'loader');run('transition',['node','c05-transition.js'],test/'loader');old=w/'r2-old';run('r2-reference-build',[sys.executable,'build.py',str(old)],root.parent/'u02',{'U02_BUILD_COMMIT':'12dfb9603100ff6193ac16cd625d720884966a9c'});run('r2-retirement',['node','c05-r2-retirement.js',str(old)],test/'loader');run('write-faults',['node','c04-fault.js'],test/'loader');run('process-crash',['node','c04-crash.js'],test/'loader')
  build(a.commit,out);repeat=w/'repeat';build(a.commit,repeat);assert all((out/k).read_bytes()==b for k,b in data(repeat).items());assert (out/'pages/SAM.js').read_bytes()==loader
  run('product-seed',['node','test-product-seed.js',str(out)],test/'loader')
+ old030=w/'old030';old030.mkdir()
+ for name,n,h in [('sam-manager-l3-v2-test.js',54524,'67508f6f275a036391a8b51f6e145faacf218a8ef65623be469d8678debaaea9'),('sam-manager-l3-v2-test.manifest.json',469,'7f81aa818a7f8a37f5235983bc5d29ea2b085b276903d65f338a4c6c920ec099')]:
+  url='https://github.com/s10459020/SAM/releases/download/sam-manager-l3-v2-test-v0.3.0/'+name
+  with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'SAM-SELF-R1-ci'}),timeout=40) as resp:payload=resp.read(n+1)
+  assert len(payload)==n and hashlib.sha256(payload).hexdigest()==h;(old030/name).write_bytes(payload)
+ run('v030-upgrade',['node','c05-v030-upgrade.js',str(old030),str(out/'release')],test/'loader')
  run('product-identity',[sys.executable,'test-product.py',str(out)],root)
  run('pages-browser',[sys.executable,str(root.parent/'l3/tests/pages.test.py'),str(out/'pages')],root)
 (out/'sha256.json').write_text(json.dumps({str(f.relative_to(out)):{'bytes':f.stat().st_size,'sha256':hashlib.sha256(f.read_bytes()).hexdigest()} for f in sorted(out.rglob('*')) if f.is_file()},indent=2)+'\n')
