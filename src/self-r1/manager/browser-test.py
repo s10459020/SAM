@@ -12,7 +12,7 @@ with sync_playwright() as w:
   assert page.evaluate('(f)=>window.render(f)',f) is True
   assert page.locator('#message').inner_text()==f['message']
   assert page.locator('#version').inner_text()==f"SAM {f['manager']['version']} · {f['manager']['channel']}"
-  assert page.locator('#actions button').count()==len(f['actions'])
+  assert page.locator('#actions button,#probeCopy button').count()==len(f['actions'])
  for f in frames: render(f)
  f=next(f for f in frames if f['phase']=='LOCAL' and 'SAM_UPDATE' in f['actions']);render(f)
  page.locator('[data-action="SAM_UPDATE"]').click();e=page.evaluate('window.takeEvent()');assert e=={k:f[k] for k in ['session','nonce','sequence']}|{'action':'SAM_UPDATE'};assert page.evaluate('window.takeEvent()') is None
@@ -31,4 +31,4 @@ with sync_playwright() as w:
  report={'diagnostic':'SAM-R2-D1','branch':'LOCK_PREFIX_MISMATCH','format':'UUID'};f={**f,'diagnostic':report,'actions':['DIAGNOSE','COPY_DIAGNOSTIC','REFRESH','EXIT']};render(f);assert json.loads(page.locator('#diagnostic').inner_text())==report;page.locator('[data-action=COPY_DIAGNOSTIC]').click();assert page.evaluate('window.takeEvent()')['action']=='COPY_DIAGNOSTIC';assert not errors;print('PASS SAFE_STOP diagnostic and explicit copy event, text-only report')
  report={'scope':'synthetic isolated database only','result':'UNQUALIFIED','environment':[{'stage':'LOAD_HTML'}]};f={**f,'diagnostic':report};render(f);assert page.locator('#probeCopy [data-action=COPY_DIAGNOSTIC]').inner_text()=='一鍵複製測試結果';assert page.locator('#actions [data-action=COPY_DIAGNOSTIC]').count()==0;page.locator('#probeCopy button').click();assert page.evaluate('window.takeEvent()')['action']=='COPY_DIAGNOSTIC';print('PASS probe result copy next to report')
  browser.close()
-print('TOTAL PASS 7 (Chromium, not iPhone)')
+print('TOTAL PASS 8 (Chromium, not iPhone)')

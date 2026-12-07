@@ -31,6 +31,12 @@ with tempfile.TemporaryDirectory() as td:
   assert len(payload)==n and hashlib.sha256(payload).hexdigest()==h;(pinned/name).write_bytes(payload)
   if json.loads((root/'release.json').read_text()).get('managerBuildCommit'):assert (out/'release'/name).read_bytes()==payload
  run('r2-uuid-proof',['node','r2-uuid-proof.test.js',str(old),str(previous_loader),str(pinned)],test/'loader');run('upgrade-0.3.3',['node','c05-v030-upgrade.js',str(pinned),str(out/'release'),'0.3.3','d47fbd8a5b2f6b9adea420f5c6a845c725311e9d'],test/'loader')
+ prior34=w/'published-0.3.4';prior34.mkdir()
+ for name,n,h in [('sam-manager-l3-v2-test.js',67110,'200e41590e187a9d8b19f996d681f9bb3e44e307b2625823c9add0d76478b6f7'),('sam-manager-l3-v2-test.manifest.json',469,'952623a89b9016ab4f94c0b0bff1b7ec1ce23aff027f9cd462eada3ac71d1b10')]:
+  url='https://github.com/s10459020/SAM/releases/download/sam-manager-l3-v2-test-v0.3.4/'+name
+  with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'SAM-SELF-R1-ci'}),timeout=40) as resp:payload=resp.read(n+1)
+  assert len(payload)==n and hashlib.sha256(payload).hexdigest()==h;(prior34/name).write_bytes(payload)
+ run('upgrade-0.3.4',['node','c05-v030-upgrade.js',str(prior34),str(out/'release'),'0.3.4','9b0db79f72ec77a3a6576be6ab815f82e5c9ff86'],test/'loader')
  # Real previously published Manager inputs, not freshly invented test releases.
  for v,commit,items in [('0.3.0','0b4ce8fff2fd93b1983736c513d3243ccfcba0a6',[(54524,'67508f6f275a036391a8b51f6e145faacf218a8ef65623be469d8678debaaea9'),(469,'7f81aa818a7f8a37f5235983bc5d29ea2b085b276903d65f338a4c6c920ec099')]),('0.3.1','18bc9a97683f799dacec14e8b1ca3a4c65a89023',[(54620,'ec6e187fe115d8d8c348f83397b3415ea304076a8ae93651ca29821f6946bc89'),(469,'7b23a6a0edc528031dce4028c0b72451cf076f683f069e130cb464868256eb67')]),('0.3.2','41903e8f6e99076f03417cd4333e1a93b7f93dca',[(56004,'a066184c45b2ac6e500286461a0dd5db4a6e3a30b4e93e9dc49292adf3b0b239'),(469,'557a59a731e5437014ff03e1fae6261b21f9d23eb61c02f7a85bce0bb1c91c23')])]:
   prev=w/v;prev.mkdir()
