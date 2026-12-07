@@ -1,0 +1,79 @@
+name: SELF-R1 v0.3.3 approved Test Manager-only publication
+on:
+  push:
+    branches: [feature/self-r1-publication-v0.3.3]
+    paths: ['.github/workflows/self-r1-publication-v033.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: self-r1-publication-v033
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/self-r1-publication-v0.3.3'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: s10459020/SAM
+      TARGET: d47fbd8a5b2f6b9adea420f5c6a845c725311e9d
+      TAG: sam-manager-l3-v2-test-v0.3.3
+      PAGES: 3787d06404f48f1a908e32fbc71e8982db487dda
+      MAIN: e49a253ee515070f0b9a9744e3e25774cf849bbd
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: self-r1-candidate
+          run-id: 47779216199
+          github-token: ${{ github.token }}
+          repository: s10459020/SAM
+          path: candidate
+      - name: Verify fixed product and publish only approved Manager assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          refs() {
+            test "$(gh api repos/$GH_REPO/git/ref/heads/develop --jq .object.sha)" = "$TARGET"
+            test "$(gh api repos/$GH_REPO/git/ref/heads/gh-pages --jq .object.sha)" = "$PAGES"
+            test "$(gh api repos/$GH_REPO/git/ref/heads/main --jq .object.sha)" = "$MAIN"
+          }
+          refs
+          test "$(cat candidate/commit.txt)" = "$TARGET"
+          cd candidate
+          test "$(wc -c < release/sam-manager-l3-v2-test.js)" -eq 60540
+          test "$(wc -c < release/sam-manager-l3-v2-test.manifest.json)" -eq 469
+          sha256sum -c <<'HASHES'
+          d5756725c855fc2a808b3a14633cf449f843a3a3be7cc7bfa889862c0a68d75f  release/sam-manager-l3-v2-test.js
+          b0415ba854e338aec90943ecd26175e7377ae76fb98dedab3a4bfd6ee741f0f7  release/sam-manager-l3-v2-test.manifest.json
+          f8b0e5952115a643bfeada8352c16ef1f62960d5c2b75ff87f1c255ecb3ac082  pages/SAM.js
+          HASHES
+          jq -e --arg t "$TARGET" --arg tag "$TAG" '.buildCommit==$t and .releaseTag==$tag and .version=="0.3.3" and .channel=="test" and .loaderAbi=="sam-loader/v2"' release/sam-manager-l3-v2-test.manifest.json
+          curl -fsSL --retry 2 --max-time 40 https://s10459020.github.io/SAM/SAM.js -o /tmp/live-loader
+          cmp pages/SAM.js /tmp/live-loader
+          for endpoint in "git/ref/tags/$TAG" "releases/tags/$TAG"; do
+            if gh api "repos/$GH_REPO/$endpoint" >/tmp/lookup 2>/tmp/lookup-error; then
+              echo "Existing tag/release: $endpoint"; exit 1
+            fi
+            grep -q 'HTTP 404' /tmp/lookup-error
+          done
+          gh release create "$TAG" release/sam-manager-l3-v2-test.js release/sam-manager-l3-v2-test.manifest.json --target "$TARGET" --prerelease --latest=false --title "SAM Manager v0.3.3 Test (read-only R2 safety diagnosis)" --notes "Approved Manager-only Test release. Add Manager-integrated read-only R2 safety diagnosis and explicit clipboard action. No lock removal or App data changes. Preserve existing entry-repair behavior. Loader and Pages unchanged. Device supplementary validation pending. Not Official."
+          test "$(gh api repos/$GH_REPO/git/ref/tags/$TAG --jq .object.sha)" = "$TARGET"
+          curl -fsSL --retry 3 --max-time 60 "https://api.github.com/repos/$GH_REPO/releases/tags/$TAG" -o /tmp/release.json
+          jq -e --arg tag "$TAG" '.tag_name==$tag and .prerelease==true and .draft==false and (.assets|length)==2' /tmp/release.json
+          jq '{id,tag_name,target_commitish,prerelease,draft,assets:[.assets[]|{id,name,size,digest,browser_download_url}]}' /tmp/release.json
+          for f in sam-manager-l3-v2-test.js sam-manager-l3-v2-test.manifest.json; do
+            curl -fsSL --retry 3 --max-time 60 "https://github.com/$GH_REPO/releases/download/$TAG/$f" -o "/tmp/$f"
+            cmp "release/$f" "/tmp/$f"
+            echo "PUBLIC RELEASE CMP PASS $f"
+          done
+          for f in SAM.js index.html loader-manifest.json; do
+            curl -fsSL --retry 2 --max-time 40 "https://s10459020.github.io/SAM/$f" -o "/tmp/public-$f"
+          done
+          sha256sum -c <<'HASHES'
+          f8b0e5952115a643bfeada8352c16ef1f62960d5c2b75ff87f1c255ecb3ac082  /tmp/public-SAM.js
+          d7bfd9ebb474a68c686c5dab65ac358f8f42403d7b4e62f70b7a0b0a3d394290  /tmp/public-index.html
+          068caa1ce2ce4f0b53692f25403692698c5a0190c61e736a7640b80ebf5070db  /tmp/public-loader-manifest.json
+          HASHES
+          refs
+          echo "UNCHANGED PUBLIC LOADER AND PAGES 3/3; MAIN DEVELOP PAGES REFS UNCHANGED"
