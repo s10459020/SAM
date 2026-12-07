@@ -19,9 +19,11 @@ with tempfile.TemporaryDirectory() as td:
  run('product-seed',['node','test-product-seed.js',str(out)],test/'loader')
  # Exact previous deployed Loader blob and the existing pinned Manager; no new release.
  previous_loader=w/'previous-SAM.js'
- url='https://api.github.com/repos/s10459020/SAM/git/blobs/5be9a8ad31186dd3f17d52e8d078051fd6e9b777'
- with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'SAM-SELF-R1-ci'}),timeout=40) as resp:blob=json.loads(resp.read(131072))
- previous_bytes=base64.b64decode(blob['content']);assert hashlib.sha256(previous_bytes).hexdigest()=='f8b0e5952115a643bfeada8352c16ef1f62960d5c2b75ff87f1c255ecb3ac082';previous_loader.write_bytes(previous_bytes)
+ # Fetch the exact historical Pages commit using git, not the anonymous REST API.
+ historical='3787d06404f48f1a908e32fbc71e8982db487dda'
+ subprocess.run(['git','fetch','--no-tags','--depth=1','origin',historical],cwd=root,check=True,timeout=60)
+ assert subprocess.check_output(['git','rev-parse',historical+':SAM.js'],cwd=root,text=True).strip()=='5be9a8ad31186dd3f17d52e8d078051fd6e9b777'
+ previous_bytes=subprocess.check_output(['git','show',historical+':SAM.js'],cwd=root);assert hashlib.sha256(previous_bytes).hexdigest()=='f8b0e5952115a643bfeada8352c16ef1f62960d5c2b75ff87f1c255ecb3ac082';previous_loader.write_bytes(previous_bytes)
  pinned=w/'published-0.3.3';pinned.mkdir()
  for name,n,h in [('sam-manager-l3-v2-test.js',60540,'d5756725c855fc2a808b3a14633cf449f843a3a3be7cc7bfa889862c0a68d75f'),('sam-manager-l3-v2-test.manifest.json',469,'b0415ba854e338aec90943ecd26175e7377ae76fb98dedab3a4bfd6ee741f0f7')]:
   url='https://github.com/s10459020/SAM/releases/download/sam-manager-l3-v2-test-v0.3.3/'+name
