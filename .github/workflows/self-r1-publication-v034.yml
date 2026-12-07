@@ -1,10 +1,10 @@
-name: SELF-R1 v0.3.4 approved Test Manager-only publication
+name: SELF-R1 v0.3.4 Test Manager-only public readback
 on:
   push:
     branches: [feature/self-r1-publication-v0.3.4]
     paths: ['.github/workflows/self-r1-publication-v034.yml']
 permissions:
-  contents: write
+  contents: read
   actions: read
 concurrency:
   group: self-r1-publication-v034
@@ -29,7 +29,7 @@ jobs:
           github-token: ${{ github.token }}
           repository: s10459020/SAM
           path: candidate
-      - name: Verify fixed product and publish only approved Manager assets
+      - name: Verify already-published immutable Test assets
         shell: bash
         run: |
           set -euo pipefail
@@ -52,15 +52,9 @@ jobs:
           jq -e --arg t "$TARGET" --arg tag "$TAG" '.buildCommit==$t and .releaseTag==$tag and .version=="0.3.4" and .channel=="test" and .loaderAbi=="sam-loader/v2"' release/sam-manager-l3-v2-test.manifest.json
           curl -fsSL --retry 2 --max-time 40 https://s10459020.github.io/SAM/SAM.js -o /tmp/live-loader
           cmp pages/SAM.js /tmp/live-loader
-          for endpoint in "git/ref/tags/$TAG" "releases/tags/$TAG"; do
-            if gh api "repos/$GH_REPO/$endpoint" >/tmp/lookup 2>/tmp/lookup-error; then
-              echo "Existing tag/release: $endpoint"; exit 1
-            fi
-            grep -q 'HTTP 404' /tmp/lookup-error
-          done
-          gh release create "$TAG" release/sam-manager-l3-v2-test.js release/sam-manager-l3-v2-test.manifest.json --target "$TARGET" --prerelease --latest=false --title "SAM Manager v0.3.4 Test (isolated L11 native transaction probe)" --notes "Approved Manager-only Test release. Add Manager-integrated isolated L11 native transaction probe and explicit clipboard action. No lock removal or App data changes. Preserve existing entry-repair behavior. Loader and Pages unchanged. Device supplementary validation pending. Not Official."
           test "$(gh api repos/$GH_REPO/git/ref/tags/$TAG --jq .object.sha)" = "$TARGET"
-          curl -fsSL --retry 3 --max-time 60 "https://api.github.com/repos/$GH_REPO/releases/tags/$TAG" -o /tmp/release.json
+          gh api "repos/$GH_REPO/releases/tags/$TAG" > /tmp/release.json
+          jq -e --arg t "$TARGET" '.id==473025906 and .target_commitish==$t and ([.assets[].id]|sort)==[847846677,847846678]' /tmp/release.json
           jq -e --arg tag "$TAG" '.tag_name==$tag and .prerelease==true and .draft==false and (.assets|length)==2' /tmp/release.json
           jq '{id,tag_name,target_commitish,prerelease,draft,assets:[.assets[]|{id,name,size,digest,browser_download_url}]}' /tmp/release.json
           for f in sam-manager-l3-v2-test.js sam-manager-l3-v2-test.manifest.json; do
