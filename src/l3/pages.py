@@ -1,8 +1,8 @@
 """Generate a fixed, self-contained loader installer candidate from verified bytes."""
 from pathlib import Path
 import base64,hashlib,json,html,argparse
-p=argparse.ArgumentParser();p.add_argument('--loader',required=True,type=Path);p.add_argument('--manager-manifest',required=True,type=Path);p.add_argument('--out',required=True,type=Path);p.add_argument('--loader-commit');a=p.parse_args()
-b=a.loader.read_bytes(); m=json.loads(a.manager_manifest.read_text());sha=hashlib.sha256(b).hexdigest();assert sha=='b905d31053dd4064ddc95607fa3f5f557d6f8fa9b3a567eca8212989c8ec7e6b';assert m['loaderAbi']=='sam-loader/v1' and m['channel']=='test' and m['releaseTag']=='sam-manager-l3-test-v'+m['version']
+p=argparse.ArgumentParser();p.add_argument('--loader',required=True,type=Path);p.add_argument('--manager-manifest',required=True,type=Path);p.add_argument('--out',required=True,type=Path);p.add_argument('--loader-commit');p.add_argument('--loader-sha',required=True);a=p.parse_args()
+b=a.loader.read_bytes(); m=json.loads(a.manager_manifest.read_text());sha=hashlib.sha256(b).hexdigest();assert sha==a.loader_sha and len(sha)==64;assert m['loaderAbi']=='sam-loader/v1' and m['channel']=='test' and m['releaseTag']=='sam-manager-l3-test-v'+m['version']
 meta=dict(repository='s10459020/SAM',sourceCommit=a.loader_commit or m['buildCommit'],managerCommit=m['buildCommit'],loaderAbi=m['loaderAbi'],loaderBytes=len(b),loaderSha256=sha,managerTag=m['releaseTag'],managerSha256=m['asset']['sha256'],managerBytes=m['asset']['bytes'],channel='test')
 # The generated artifact is not a public deployment. The approval process binds the complete page and loader bytes.
 page='''<!doctype html>

@@ -25,3 +25,6 @@ Manager 單檔以 Scriptable `module.exports={describe,health,run}` 匯出，top
 
 ## L04 啟動修正
 本代 Loader 只寫 SAM-L3-loader-v1 與其自身 token；舊鎖／舊目錄原樣保留，僅共用 App 寫入仍拒絕。先顯示通道選單；不可見 discovery/verify 各 4 秒，超時提示未切換、可重試；核可後 repo/release/tag 平行查詢仍先驗證再取 manifest/payload。既有 Manager 0.2.0 原件保持不變，App GUI 的可見進度及取消原有機制保留。五秒實機 UX 及原生排他尚須 L04 驗收，不保證同步 OS/網路實際耗時。
+
+## L04 R2 candidate
+Loader explicit top-level await, verified local phase progress after exact approval, user dismissal before commit cancels, no fake byte percentages. After confirmed commit, dismiss progress before Manager UI. Explicit test update-only route checks exact release without invoking current GUI; no automatic fallback or reinstall. Manager candidate 0.2.1 confirms HTML bridge and rendered frame with bounded startup and sheet presentation; immutable 0.2.0 is not replaced. No App/data/lock contract changes. Native iOS actual root cause and presentation remain pending.
