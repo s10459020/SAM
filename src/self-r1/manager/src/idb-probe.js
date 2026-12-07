@@ -23,7 +23,7 @@ function transaction(q){return new Promise((resolve,reject)=>{
  }catch(e){try{tx?.abort()}catch{}db.close();fail(e)}
  };
 })}
-async function runProbe({makeRPC,nonce}){const out={scope:'synthetic isolated database only',run:nonce(),observations:{}},v=out.observations;
+async function runProbe({makeRPC,nonce,environment=[]}){const out={scope:'synthetic isolated database only',run:nonce(),observations:{},environment},v=out.observations;
  try{const a=await makeRPC(),b=await makeRPC(),first=await a({kind:'head'}),second=await b({kind:'head'});v.initial=[first.revision,second.revision];v.priorRun=first.revision>=0?await a({kind:'read',revision:first.revision}):null;
  if(!Number.isSafeInteger(first.revision)||first.revision< -1||first.revision!==second.revision)throw Error('VIEWS_NOT_SHARED');
  const expected=first.revision,rawA=JSON.stringify({run:out.run,writer:'A'}),rawB=JSON.stringify({run:out.run,writer:'B'});
@@ -40,10 +40,15 @@ async function runProbe({makeRPC,nonce}){const out={scope:'synthetic isolated da
 }
 async function nativeProbe({WebView,nonce,schedule}){
  const bounded=async work=>{let stop;try{return await Promise.race([Promise.resolve().then(work),new Promise((_,reject)=>{stop=schedule(5000,()=>reject(Error('PROBE_TIMEOUT')))})])}finally{stop?.()}};
- const makeRPC=async()=>{const w=new WebView();w.shouldAllowRequest=()=>false;
- await bounded(()=>w.loadHTML('<!doctype html><meta charset="utf-8"><title>SAM transaction</title>',ORIGIN+'/'));
- const origin=await bounded(()=>w.evaluateJavaScript('location.origin',false));if(origin!==ORIGIN)throw Error('ORIGIN_UNAVAILABLE: '+origin);
+ const environment=[];
+ const makeRPC=async()=>{const w=new WebView(),info={view:environment.length+1,stage:'LOAD_HTML'};environment.push(info);
+ // loadHTML itself can be subject to the navigation callback. Allow the exact
+ // synthetic base navigation; the document contains no external resources.
+ w.shouldAllowRequest=request=>{const url=typeof request==='string'?request:request?.url;return url===ORIGIN+'/'||url===ORIGIN||url==='about:blank'};
+ await bounded(()=>w.loadHTML('<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><title>SAM transaction</title>',ORIGIN+'/'));
+ info.stage='ORIGIN';info.origin=await bounded(()=>w.evaluateJavaScript('location.origin',false));if(info.origin!==ORIGIN)throw Error('ORIGIN_UNAVAILABLE: '+info.origin);
+ info.stage='IDB_AVAILABLE';info.indexedDB=await bounded(()=>w.evaluateJavaScript('typeof indexedDB !== "undefined"',false));if(info.indexedDB!==true)throw Error('IDB_UNAVAILABLE');info.stage='READY';
  return async q=>{const code='('+transaction.toString()+')('+JSON.stringify({...q,db:DB})+').then(v=>completion({ok:true,value:v}),e=>completion({ok:false,error:String(e)}))';const r=await bounded(()=>w.evaluateJavaScript(code,true));if(!r?.ok)throw Error(r?.error||'UNKNOWN_TRANSACTION');return r.value};
- };return runProbe({makeRPC,nonce});
+ };return runProbe({makeRPC,nonce,environment});
 }
 module.exports={nativeProbe,runProbe,transaction};

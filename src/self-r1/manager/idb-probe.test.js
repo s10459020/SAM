@@ -1,10 +1,12 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {runProbe}=require('./src/idb-probe');const {controller}=require('./src/controller');
+const {runProbe,nativeProbe}=require('./src/idb-probe');const {controller}=require('./src/controller');
 function rpc(state){return async q=>{if(q.kind==='head')return {revision:state.head};if(q.kind==='read')return state.revs[q.revision]??null;
  if(state.revs[q.expected+1]!==undefined)return {status:state.revs[q.expected+1]===q.raw?'ALREADY_COMMITTED':'CONFLICT'};
  if(q.expected!==state.head)return {status:'CONFLICT'};if(q.abort)throw Error('TX_ABORTED');state.head++;state.revs[state.head]=q.raw;return {status:'COMMITTED'};}}
-(async()=>{const shared={head:-1,revs:{}};const good=()=>runProbe({nonce:()=>'run-'+shared.head,makeRPC:async()=>rpc(shared)});assert.equal((await good()).result,'PASS_IN_THIS_PROCESS');assert.equal((await good()).observations.initial[0],0);const bad=await runProbe({nonce:()=>'bad',makeRPC:async()=>rpc({head:-1,revs:{}})});assert.equal(bad.result,'UNQUALIFIED');assert.equal(bad.error,'Error: NOT_EXCLUSIVE');let count=0,clipboard='',release;
+(async()=>{const shared={head:-1,revs:{}};const good=()=>runProbe({nonce:()=>'run-'+shared.head,makeRPC:async()=>rpc(shared)});assert.equal((await good()).result,'PASS_IN_THIS_PROCESS');assert.equal((await good()).observations.initial[0],0);const bad=await runProbe({nonce:()=>'bad',makeRPC:async()=>rpc({head:-1,revs:{}})});assert.equal(bad.result,'UNQUALIFIED');assert.equal(bad.error,'Error: NOT_EXCLUSIVE');const visited=[];class LoadingWebView{async loadHTML(html,base){assert(html.includes('Content-Security-Policy'));assert(this.shouldAllowRequest({url:base}));assert(!this.shouldAllowRequest({url:'https://example.com/'}));visited.push(base);throw Error('synthetic load failure')}}
+const staged=await nativeProbe({WebView:LoadingWebView,nonce:()=>'load',schedule:()=>()=>{}});assert.equal(staged.result,'UNQUALIFIED');assert.equal(staged.environment[0].stage,'LOAD_HTML');assert.equal(visited.length,1);
+let count=0,clipboard='',release;
 const no=()=>{throw Error('UNEXPECTED_PRODUCT_OPERATION')};
 const create=channel=>controller({ctx:{channel,identity:{version:'0.3.4'},sessionToken:'probe-test',assertCurrent:()=>{},self:{readState:no,adopt:no,confirm:no,cleanup:no}},p:{nonce:()=>String(++count),runProbe:()=>new Promise(r=>release=r),copyDiagnostic:s=>{clipboard=s},request:no},engine:{inspect:()=>({status:'SAFE_STOP'}),perform:no},render:async()=>{}});
 const c=create('test'),official=create('official');const ev=(c,action)=>{const {session,nonce,sequence}=c.frame();return {session,nonce,sequence,action}};
