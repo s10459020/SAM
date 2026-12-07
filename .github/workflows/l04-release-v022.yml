@@ -1,0 +1,86 @@
+name: L04 R3 approved v0.2.2 test release
+on:
+  push:
+    branches: [feature/l04-release-v022]
+    paths: ['.github/workflows/l04-release-v022.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l04-release-v022'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5fb4d5baf7d637f69ea0b3a395cc18d474edad70
+          persist-credentials: false
+      - name: Verify and publish exact approved Manager assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '5fb4d5baf7d637f69ea0b3a395cc18d474edad70'
+          test "$(gh api repos/s10459020/SAM --jq .id)" = 1483096369
+          test "$(gh api repos/s10459020/SAM/git/ref/heads/develop --jq .object.sha)" = '5fb4d5baf7d637f69ea0b3a395cc18d474edad70'
+          test "$(gh api repos/s10459020/SAM/git/ref/heads/main --jq .object.sha)" = 'e49a253ee515070f0b9a9744e3e25774cf849bbd'
+          test "$(gh api repos/s10459020/SAM/git/ref/heads/gh-pages --jq .object.sha)" = 'e9b352f276781c950ba43cd7538b4578afb7fb15'
+          test "$(gh api repos/s10459020/SAM/git/matching-refs/tags/sam-manager-l3-test-v0.2.2 --jq length)" = 0
+          test "$(gh api --paginate repos/s10459020/SAM/releases --jq '.[]|select(.tag_name=="sam-manager-l3-test-v0.2.2")|.id')" = ''
+          gh api repos/s10459020/SAM/actions/artifacts/16020363779/zip > candidate.zip
+          echo 'fccaf6c02cf7f0d0dbf0f53d4ab72c64adcb0b4fe516d7fd6db969160652aded  candidate.zip' | sha256sum -c -
+          python <<'PY'
+          import zipfile,json,hashlib,pathlib
+          with zipfile.ZipFile('candidate.zip') as z:
+              assert z.testzip() is None
+              assert z.read('commit.txt').strip()==b'5fb4d5baf7d637f69ea0b3a395cc18d474edad70'
+              m=json.loads(z.read('sha256.json'))
+              assert len(m)==26 and set(m)==set(z.namelist())-{'sha256.json'}
+              for k,v in m.items():
+                  b=z.read(k)
+                  assert len(b)==v['bytes'] and hashlib.sha256(b).hexdigest()==v['sha256'],k
+              assert hashlib.sha256(z.read('pages/SAM.js')).hexdigest()=='07d4edd58dff3da25a86ec19509627a29c86ba7ae4a0af269b304230c34dee71'
+              for path,n,h in [('release/sam-manager-l3-test.js',42123,'701577fefa849eb11d245bcbde9939d945d9c2f2f4b0b432186fd288b171d369'),('release/sam-manager-l3-test.manifest.json',463,'a206676b6f82e9701e2d2dc14b25c8d9ae83b995f6c5b829cb506c288892ad2b')]:
+                  b=z.read(path)
+                  assert len(b)==n and hashlib.sha256(b).hexdigest()==h
+                  f=pathlib.Path('candidate')/path; f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(b)
+                  print('PASS fixed',path,n,h)
+          PY
+          gh release create sam-manager-l3-test-v0.2.2 candidate/release/sam-manager-l3-test.js candidate/release/sam-manager-l3-test.manifest.json --repo s10459020/SAM --target 5fb4d5baf7d637f69ea0b3a395cc18d474edad70 --prerelease --latest=false --title 'SAM v0.2.2 (test)' --notes 'L04 R3 Manager GUI presentation order and serialized bridge repair. Existing Loader unchanged. Native iPhone acceptance pending. Official channel unchanged.'
+      - name: Verify anonymous existing Loader discovery and both asset routes
+        run: |
+          set -euo pipefail
+          node <<'JS'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+          const {source}=require('./src/l3/l01/src/source');
+          const root='https://api.github.com/repos/s10459020/SAM';
+          const p={decode:b=>Buffer.from(b).toString('utf8'),request:async(url,accept)=>{
+            const r=await fetch(url,{headers:{Accept:accept,'User-Agent':'SAM-L04-R3-anonymous-audit'},redirect:'follow'});
+            return {status:r.status,url:r.url,bytes:Array.from(new Uint8Array(await r.arrayBuffer()))};
+          }};
+          (async()=>{
+            const s=source(p,'test',()=>{});let t=null;
+            for(let i=0;i<8;i++){try{const v=await s.discover(null);if(v?.tag==='sam-manager-l3-test-v0.2.2'){t=v;break}}catch(e){console.log('discovery',String(e))}await new Promise(r=>setTimeout(r,3000))}
+            assert.ok(t,'new version not discoverable');
+            assert.equal(t.buildCommit,'5fb4d5baf7d637f69ea0b3a395cc18d474edad70');
+            const b=await s.verify(t);
+            assert.deepEqual(Buffer.from(b),fs.readFileSync('candidate/release/'+t.asset.name));
+            assert.equal(await source(p,'official',()=>{}).discover(null),null);
+            const response=await fetch(root+'/releases/'+t.releaseId,{headers:{Accept:'application/vnd.github+json','User-Agent':'SAM-L04-R3-anonymous-audit'}});
+            assert.equal(response.status,200);const release=await response.json();assert.equal(release.assets.length,2);
+            assert.equal(release.prerelease,true);assert.equal(release.draft,false);
+            for(const a of release.assets){
+              const fixed=fs.readFileSync('candidate/release/'+a.name);
+              for(const url of [a.url,a.browser_download_url]){
+                const r=await p.request(url,'application/octet-stream');
+                assert.equal(r.status,200);assert.deepEqual(Buffer.from(r.bytes),fixed);
+                console.log('PASS',a.id,a.name,url,'bytes',fixed.length,'sha256',crypto.createHash('sha256').update(fixed).digest('hex'));
+              }
+            }
+            console.log('PASS anonymous Loader discovery/verify, official isolation, release',t.releaseId);
+            const l=await p.request('https://s10459020.github.io/SAM/SAM.js','application/octet-stream');
+            assert.equal(l.status,200);assert.equal(l.bytes.length,24442);assert.equal(crypto.createHash('sha256').update(Buffer.from(l.bytes)).digest('hex'),'07d4edd58dff3da25a86ec19509627a29c86ba7ae4a0af269b304230c34dee71');
+            console.log('PASS existing public Loader unchanged');
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
