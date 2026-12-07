@@ -1,105 +1,60 @@
-name: L04 R2 approved test release and Pages preparation
+name: L04 R2 public Pages acceptance
 on:
   push:
     branches: [feature/l04-release-v021]
     paths: ['.github/workflows/l04-release-v021.yml']
 permissions:
-  contents: write
-  actions: read
+  contents: read
 jobs:
-  publish:
+  audit:
     if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l04-release-v021'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: e52d380876fbe9d25cbc7e9457bbf039d7c90b07
-          persist-credentials: false
-      - name: Verify and publish exact approved test assets
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Verify public HTTPS installer
         run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = 'e52d380876fbe9d25cbc7e9457bbf039d7c90b07'
-          test "$(gh api repos/s10459020/SAM --jq .id)" = 1483096369
-          test "$(gh api repos/s10459020/SAM/git/ref/heads/develop --jq .object.sha)" = 'e52d380876fbe9d25cbc7e9457bbf039d7c90b07'
-          test "$(gh api repos/s10459020/SAM/git/ref/heads/main --jq .object.sha)" = 'e49a253ee515070f0b9a9744e3e25774cf849bbd'
-          test "$(gh api repos/s10459020/SAM/git/ref/heads/gh-pages --jq .object.sha)" = 'fc4c1c6f9515ef6b12dd2fdf25abcf5c4c6c2d21'
-          test "$(gh api repos/s10459020/SAM/git/matching-refs/tags/sam-manager-l3-test-v0.2.1 --jq length)" = 0
-          test "$(gh api --paginate repos/s10459020/SAM/releases --jq '.[]|select(.tag_name=="sam-manager-l3-test-v0.2.1")|.id')" = ''
-          gh api repos/s10459020/SAM/actions/artifacts/16018547300/zip > candidate.zip
-          echo '7ffeafcb9b2f33cdbe0ad1841d4e6592b50675d81eb38fe61ab778e87090cbc9  candidate.zip' | sha256sum -c -
           python <<'PY'
-          import zipfile,json,hashlib,pathlib
-          with zipfile.ZipFile('candidate.zip') as z:
-              assert z.testzip() is None
-              assert z.read('commit.txt').strip()==b'e52d380876fbe9d25cbc7e9457bbf039d7c90b07'
-              m=json.loads(z.read('sha256.json'))
-              assert set(m)==set(z.namelist())-{'sha256.json'}
-              for k,v in m.items():
-                  b=z.read(k)
-                  assert len(b)==v['bytes'] and hashlib.sha256(b).hexdigest()==v['sha256'],k
-              for path,n,h in [('release/sam-manager-l3-test.js',41637,'f53ce52213a444cf56285dc30e417d9d3369db8f536de46538818223451ce351'),('release/sam-manager-l3-test.manifest.json',463,'a055d9ec37deed79531a7b57417bfa3140d7cb37945ee6c46cd13b07aad47739'),('pages/SAM.js',24442,'07d4edd58dff3da25a86ec19509627a29c86ba7ae4a0af269b304230c34dee71'),('pages/index.html',37227,'459f507727ce9943d7051d653ed23b2821b717990a287f223c7c08f1e3296911'),('pages/loader-manifest.json',482,'c72a24137e8f1e99fab04d3a6b95885fab6a8cbba8d3a8117f07d52f7a0cb875')]:
-                  b=z.read(path)
-                  assert len(b)==n and hashlib.sha256(b).hexdigest()==h
-                  f=pathlib.Path('candidate')/path; f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(b)
-                  print('PASS fixed',path,n,h)
+          import urllib.request,hashlib,time,base64,re,json
+          root='https://s10459020.github.io/SAM/'
+          files={'':'459f507727ce9943d7051d653ed23b2821b717990a287f223c7c08f1e3296911','SAM.js':'07d4edd58dff3da25a86ec19509627a29c86ba7ae4a0af269b304230c34dee71','loader-manifest.json':'c72a24137e8f1e99fab04d3a6b95885fab6a8cbba8d3a8117f07d52f7a0cb875'}
+          for i in range(20):
+              try:
+                  b={}
+                  for p,h in files.items():
+                      r=urllib.request.urlopen(urllib.request.Request(root+p,headers={'Cache-Control':'no-cache','User-Agent':'SAM-L04-R2-public-audit'}),timeout=15)
+                      assert r.status==200 and r.geturl()==root+p
+                      b[p]=r.read()
+                      assert hashlib.sha256(b[p]).hexdigest()==h,p
+                  break
+              except Exception as e:
+                  print('waiting for Pages deployment',str(e),flush=True)
+                  if i==19: raise
+                  time.sleep(8)
+          assert base64.b64decode(re.search(rb'encoded="([A-Za-z0-9+/=]+)"',b['']).group(1))==b['SAM.js']
+          m=json.loads(b['loader-manifest.json'])
+          assert m['managerTag']=='sam-manager-l3-test-v0.2.1'
+          assert m['sourceCommit']==m['managerCommit']=='e52d380876fbe9d25cbc7e9457bbf039d7c90b07'
+          for p,h in files.items(): print('PASS public HTTPS',root+p,len(b[p]),h)
+          print('PASS embedded Loader identical and exact Manager version')
           PY
-          gh release create sam-manager-l3-test-v0.2.1 candidate/release/sam-manager-l3-test.js candidate/release/sam-manager-l3-test.manifest.json --repo s10459020/SAM --target e52d380876fbe9d25cbc7e9457bbf039d7c90b07 --prerelease --latest=false --title 'SAM v0.2.1 (test)' --notes 'L04 R2 test-only startup and installation progress repair; Loader ABI sam-loader/v1. Native iPhone acceptance pending. Official channel unchanged.'
-      - name: Verify anonymous discovery and both asset routes
+      - name: Public browser copy acceptance
         run: |
-          set -euo pipefail
-          node <<'JS'
-          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
-          const {source}=require('./src/l3/l01/src/source');
-          const root='https://api.github.com/repos/s10459020/SAM';
-          const p={decode:b=>Buffer.from(b).toString('utf8'),request:async(url,accept)=>{
-            const r=await fetch(url,{headers:{Accept:accept,'User-Agent':'SAM-L04-R2-anonymous-audit'},redirect:'follow'});
-            return {status:r.status,url:r.url,bytes:Array.from(new Uint8Array(await r.arrayBuffer()))};
-          }};
-          (async()=>{
-            const s=source(p,'test',()=>{});let t=null;
-            for(let i=0;i<8;i++){try{const v=await s.discover(null);if(v?.tag==='sam-manager-l3-test-v0.2.1'){t=v;break}}catch(e){console.log('discovery',String(e))}await new Promise(r=>setTimeout(r,3000))}
-            assert.ok(t,'new version not discoverable');
-            assert.equal(t.buildCommit,'e52d380876fbe9d25cbc7e9457bbf039d7c90b07');
-            const b=await s.verify(t);
-            assert.deepEqual(Buffer.from(b),fs.readFileSync('candidate/release/'+t.asset.name));
-            assert.equal(await source(p,'official',()=>{}).discover(null),null);
-            const response=await fetch(root+'/releases/'+t.releaseId,{headers:{Accept:'application/vnd.github+json','User-Agent':'SAM-L04-R2-anonymous-audit'}});
-            assert.equal(response.status,200);const release=await response.json();assert.equal(release.assets.length,2);
-            assert.equal(release.prerelease,true);assert.equal(release.draft,false);
-            for(const a of release.assets){
-              const fixed=fs.readFileSync('candidate/release/'+a.name);
-              for(const url of [a.url,a.browser_download_url]){
-                const r=await p.request(url,'application/octet-stream');
-                assert.equal(r.status,200);assert.deepEqual(Buffer.from(r.bytes),fixed);
-                console.log('PASS',a.id,a.name,url,'bytes',fixed.length,'sha256',crypto.createHash('sha256').update(fixed).digest('hex'));
-              }
-            }
-            console.log('PASS anonymous Loader discovery/verify, official isolation, release',t.releaseId);
-          })().catch(e=>{console.error(e);process.exit(1)});
-          JS
-      - name: Prepare exact Pages commit without moving ref
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$(gh api repos/s10459020/SAM/git/ref/heads/gh-pages --jq .object.sha)" = 'fc4c1c6f9515ef6b12dd2fdf25abcf5c4c6c2d21'
+          python -m pip install playwright==1.57.0
+          python -m playwright install chromium
           python <<'PY'
-          import hashlib,json,pathlib,subprocess,base64,re
-          repo='repos/s10459020/SAM'
-          files={'SAM.js':'07d4edd58dff3da25a86ec19509627a29c86ba7ae4a0af269b304230c34dee71','index.html':'459f507727ce9943d7051d653ed23b2821b717990a287f223c7c08f1e3296911','loader-manifest.json':'c72a24137e8f1e99fab04d3a6b95885fab6a8cbba8d3a8117f07d52f7a0cb875'}
-          def api(path,data):
-              return json.loads(subprocess.check_output(['gh','api','--method','POST',repo+path,'--input','-'],input=json.dumps(data).encode()))
-          entries=[]
-          for name,sha in files.items():
-              b=(pathlib.Path('candidate/pages')/name).read_bytes()
-              assert hashlib.sha256(b).hexdigest()==sha
-              entries.append(dict(path=name,mode='100644',type='blob',content=b.decode('utf-8')))
-          assert base64.b64decode(re.search(rb'encoded="([A-Za-z0-9+/=]+)"',pathlib.Path('candidate/pages/index.html').read_bytes()).group(1))==pathlib.Path('candidate/pages/SAM.js').read_bytes()
-          tree=api('/git/trees',dict(base_tree='6493607a7ba1ebbb8e12c03715d84dba63d99e45',tree=entries))
-          commit=api('/git/commits',dict(message='L04 R2: approved v0.2.1 test installer',tree=tree['sha'],parents=['fc4c1c6f9515ef6b12dd2fdf25abcf5c4c6c2d21']))
-          print('PAGES_TREE',tree['sha'])
-          print('PAGES_COMMIT',commit['sha'])
+          import hashlib
+          from playwright.sync_api import sync_playwright,expect
+          with sync_playwright() as p:
+              browser=p.chromium.launch()
+              context=browser.new_context(viewport={'width':390,'height':844},permissions=['clipboard-read','clipboard-write'])
+              page=context.new_page()
+              response=page.goto('https://s10459020.github.io/SAM/')
+              assert response.status==200
+              expect(page.locator('#copy')).to_be_enabled()
+              page.locator('#copy').click()
+              expect(page.locator('#status')).to_contain_text('已複製完整')
+              code=page.evaluate('() => navigator.clipboard.readText()').encode()
+              assert len(code)==24442 and hashlib.sha256(code).hexdigest()=='07d4edd58dff3da25a86ec19509627a29c86ba7ae4a0af269b304230c34dee71'
+              print('PASS public Chromium actual clipboard 24442 bytes')
+              browser.close()
           PY
