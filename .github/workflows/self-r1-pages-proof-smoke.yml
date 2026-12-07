@@ -1,0 +1,34 @@
+name: SELF-R1 Loader Test deployment smoke
+on:
+  push:
+    branches: [feature/self-r1-pages-proof-smoke]
+    paths: ['.github/workflows/self-r1-pages-proof-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  verify-public:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/self-r1-pages-proof-smoke'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify public Test Loader deployment and unchanged Manager
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/sam-public
+          cd /tmp/sam-public
+          for f in SAM.js index.html loader-manifest.json; do
+            curl -fsSL --retry 3 --max-time 20 "https://s10459020.github.io/SAM/$f?source=a7df3eaa" -o "$f"
+          done
+          for f in sam-manager-l3-v2-test.js sam-manager-l3-v2-test.manifest.json; do
+            curl -fsSL --retry 3 --max-time 20 "https://github.com/s10459020/SAM/releases/download/sam-manager-l3-v2-test-v0.3.3/$f" -o "$f"
+          done
+          sha256sum -c <<'HASHES'
+          aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c  SAM.js
+          6000e2058b3cf66a6299606c550fb5c8d3224e0999a8d8da7b2dd25b1b55ef74  index.html
+          393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa  loader-manifest.json
+          d5756725c855fc2a808b3a14633cf449f843a3a3be7cc7bfa889862c0a68d75f  sam-manager-l3-v2-test.js
+          b0415ba854e338aec90943ecd26175e7377ae76fb98dedab3a4bfd6ee741f0f7  sam-manager-l3-v2-test.manifest.json
+          HASHES
+          jq -e '.channel=="test" and .sourceCommit=="a7df3eaa2fc1dfaae48d9ad80c0d63e6cb22a8bb" and .managerCommit=="d47fbd8a5b2f6b9adea420f5c6a845c725311e9d"' loader-manifest.json
+          echo "PUBLIC TEST LOADER AND PINNED MANAGER 5/5 PASS"
