@@ -1,0 +1,31 @@
+PASS 1 cross-version skip intermediate; GUI stages; host adoption; handoff; new session; confirm then cleanup
+PASS 2 same version unchanged; no commit
+PASS 3 no compatible channel is not reported up-to-date
+PASS 4 same version drift rejected
+PASS 5 downgrade rejected
+PASS 6 duplicate latest rejected
+PASS 7 cancel approval, no adoption
+PASS 8 badRepo rejected
+PASS 9 badTag rejected
+PASS 10 drift rejected
+PASS 11 badManifest rejected
+PASS 12 badHash rejected
+PASS 13 badRedirect rejected
+PASS 14 httpFail rejected
+PASS 15 semantic manifest loaderAbi mismatch rejected with matching digest
+PASS 16 semantic manifest channel mismatch rejected with matching digest
+PASS 17 semantic manifest component mismatch rejected with matching digest
+PASS 18 semantic manifest schema mismatch rejected with matching digest
+PASS 19 cancel in-flight download; late response cannot adopt
+PASS 20 timeout; late response cannot adopt
+PASS 21 close during in-flight network; no handoff
+PASS 22 baseline drift between approval and commit refused
+PASS 23 adoptFailBefore unknown commit blocks further operations
+PASS 24 adoptFailAfter unknown commit blocks further operations
+PASS 25 no new session confirmation until valid interaction
+PASS 26 failed confirmation retains both files and blocks actions
+PASS 27 failed cleanup keeps confirmed new version; later session retries
+PASS 28 App path remains independently routed; Manager does not request App
+PASS 29 bridge rejects wrong session, wrong sequence, extra fields
+PASS 30 actual native Manager run with Scriptable doubles; old HANDOFF, new interaction/cleanup, real App-root bytes untouched
+TOTAL PASS 30

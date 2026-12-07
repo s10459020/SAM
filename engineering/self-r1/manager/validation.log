@@ -1,0 +1,8 @@
+PASS unchanged source module hash
+PASS unchanged source module source
+PASS unchanged source module entry
+PASS unchanged source module app-source
+PASS unchanged source module app-engine
+PASS fixed R4 base hash
+PASS recorded test and build evidence
+SHA256 fixture c9ca0e7360599325ce04df511eeddcaf97be44e6cc32c4e19ba2f52f95560ded
