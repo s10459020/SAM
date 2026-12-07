@@ -3,5 +3,8 @@
   "channel": "test",
   "loaderAbi": "sam-loader/v1",
   "repository": "s10459020/SAM",
-  "releaseTag": "sam-manager-l3-test-v0.2.0"
+  "releaseTag": "sam-manager-l3-test-v0.2.0",
+  "managerBuildCommit": "8a52259d9818c6535a0cd90c93d99d6a42becb03",
+  "managerSha256": "7ab07bd8cdcd2ea7050c3c50c5c827eda003a6345e815279af3ebf840a37ea84",
+  "managerManifestSha256": "abc86cb06086f4e3ab69d83f29a6c03cecb3364e49731a0315435a9e4baa6762"
 }
