@@ -15,14 +15,17 @@ with tempfile.TemporaryDirectory() as td:
  run('loader-build',[sys.executable,'build.py'],test/'loader');loader=(test/'loader/SAM.js').read_bytes();run('loader-rebuild',[sys.executable,'build.py'],test/'loader');assert (test/'loader/SAM.js').read_bytes()==loader
  run('manager-build',[sys.executable,'build.py'],test/'manager');run('manager-bundle',['node','test-bundle.js'],test/'manager');run('manager-tests',['node','test.js'],test/'manager');run('manager-browser',[sys.executable,'browser-test.py'],test/'manager')
  run('fixture-build',[sys.executable,'build-fixtures.py'],test/'loader');run('loader-pair',['node','test.js'],test/'loader');run('lifecycle',['node','c04-lifecycle.js'],test/'loader');run('transition',['node','c05-transition.js'],test/'loader');old=w/'r2-old';run('r2-reference-build',[sys.executable,'build.py',str(old)],root.parent/'u02',{'U02_BUILD_COMMIT':'12dfb9603100ff6193ac16cd625d720884966a9c'});run('r2-retirement',['node','c05-r2-retirement.js',str(old)],test/'loader');run('write-faults',['node','c04-fault.js'],test/'loader');run('process-crash',['node','c04-crash.js'],test/'loader')
- build(a.commit,out);repeat=w/'repeat';build(a.commit,repeat);assert all((out/k).read_bytes()==b for k,b in data(repeat).items());assert (out/'pages/SAM.js').read_bytes()==loader
+ build(a.commit,out);repeat=w/'repeat';build(a.commit,repeat);assert all((out/k).read_bytes()==b for k,b in data(repeat).items());assert (out/'pages/SAM.js').read_bytes()==loader;assert hashlib.sha256(loader).hexdigest()=='f8b0e5952115a643bfeada8352c16ef1f62960d5c2b75ff87f1c255ecb3ac082'
  run('product-seed',['node','test-product-seed.js',str(out)],test/'loader')
- old030=w/'old030';old030.mkdir()
- for name,n,h in [('sam-manager-l3-v2-test.js',54524,'67508f6f275a036391a8b51f6e145faacf218a8ef65623be469d8678debaaea9'),('sam-manager-l3-v2-test.manifest.json',469,'7f81aa818a7f8a37f5235983bc5d29ea2b085b276903d65f338a4c6c920ec099')]:
-  url='https://github.com/s10459020/SAM/releases/download/sam-manager-l3-v2-test-v0.3.0/'+name
-  with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'SAM-SELF-R1-ci'}),timeout=40) as resp:payload=resp.read(n+1)
-  assert len(payload)==n and hashlib.sha256(payload).hexdigest()==h;(old030/name).write_bytes(payload)
- run('v030-upgrade',['node','c05-v030-upgrade.js',str(old030),str(out/'release')],test/'loader')
+ # Real previously published Manager inputs, not freshly invented test releases.
+ for v,commit,items in [('0.3.0','0b4ce8fff2fd93b1983736c513d3243ccfcba0a6',[(54524,'67508f6f275a036391a8b51f6e145faacf218a8ef65623be469d8678debaaea9'),(469,'7f81aa818a7f8a37f5235983bc5d29ea2b085b276903d65f338a4c6c920ec099')]),('0.3.1','18bc9a97683f799dacec14e8b1ca3a4c65a89023',[(54620,'ec6e187fe115d8d8c348f83397b3415ea304076a8ae93651ca29821f6946bc89'),(469,'7b23a6a0edc528031dce4028c0b72451cf076f683f069e130cb464868256eb67')])]:
+  prev=w/v;prev.mkdir()
+  for name,(n,h) in zip(['sam-manager-l3-v2-test.js','sam-manager-l3-v2-test.manifest.json'],items):
+   url=f'https://github.com/s10459020/SAM/releases/download/sam-manager-l3-v2-test-v{v}/'+name
+   with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'SAM-SELF-R1-ci'}),timeout=40) as resp:payload=resp.read(n+1)
+   assert len(payload)==n and hashlib.sha256(payload).hexdigest()==h;(prev/name).write_bytes(payload)
+  run('upgrade-'+v,['node','c05-v030-upgrade.js',str(prev),str(out/'release'),v,commit],test/'loader')
+  if v=='0.3.1':run('app-entry-repair',['node','entry-repair.test.js',str(prev/'sam-manager-l3-v2-test.js')],test/'manager')
  run('product-identity',[sys.executable,'test-product.py',str(out)],root)
  run('pages-browser',[sys.executable,str(root.parent/'l3/tests/pages.test.py'),str(out/'pages')],root)
 (out/'sha256.json').write_text(json.dumps({str(f.relative_to(out)):{'bytes':f.stat().st_size,'sha256':hashlib.sha256(f.read_bytes()).hexdigest()} for f in sorted(out.rglob('*')) if f.is_file()},indent=2)+'\n')

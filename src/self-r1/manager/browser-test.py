@@ -26,5 +26,6 @@ with sync_playwright() as w:
  f=next(f for f in frames if f['phase']=='HANDOFF');render(f);assert page.locator('#actions button').count()==0;assert '尚未確認可用' in page.locator('#message').inner_text();print('PASS commit and handoff show no further writes; no false confirmation')
  f=next(f for f in frames if f['manager']['version']=='0.0.3');render(f);assert '0.0.3' in page.locator('#version').inner_text();assert '更新入口' not in html;assert not errors
  print('PASS new session DOM renders new version, no legacy Loader update instruction; no page errors')
+ f=next(f for f in frames if f['phase']=='LOCAL');f={**f,'app':{'status':'ENTRY_MISSING','version':'0.1.1'},'actions':['REPAIR_ENTRY','REFRESH','EXIT']};render(f);assert 'ENTRY_MISSING' in page.locator('#appState').inner_text();assert page.locator('[data-action=REPAIR_ENTRY]').inner_text()=='重新建立 MoneyWidget 入口';page.locator('[data-action=REPAIR_ENTRY]').click();assert page.evaluate('window.takeEvent()')['action']=='REPAIR_ENTRY';print('PASS missing entry repair action and bridge')
  browser.close()
-print('TOTAL PASS 5 (Chromium, not iPhone)')
+print('TOTAL PASS 6 (Chromium, not iPhone)')
