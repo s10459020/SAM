@@ -1,0 +1,13 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {recoveryPlan}=require('./src/recovery-plan');
+const a='a'.repeat(64),b='b'.repeat(64),c='c'.repeat(64);
+const j={schema:'sam-recovery/v1',phase:'PREPARED',files:[{name:'program.js',before:a,after:b},{name:'installed.json',before:null,after:c}]};
+assert.deepEqual(recoveryPlan(j,{'program.js':a,'installed.json':null}),{status:'CONSISTENT',actions:[]});
+assert.deepEqual(recoveryPlan(j,{'program.js':b,'installed.json':c}),{status:'RECOVER',actions:[{name:'program.js',expected:b,target:a},{name:'installed.json',expected:c,target:null}]});
+assert.deepEqual(recoveryPlan({...j,phase:'COMMITTED'},{'program.js':a,'installed.json':null}),{status:'RECOVER',actions:[{name:'program.js',expected:a,target:b},{name:'installed.json',expected:null,target:c}]});
+assert.equal(recoveryPlan(j,{'program.js':c,'installed.json':null}).status,'STOP');
+assert.equal(recoveryPlan(j,{'program.js':a}).status,'STOP');
+assert.equal(recoveryPlan({...j,files:[j.files[0],j.files[0]]},{'program.js':a}).status,'STOP');
+assert.equal(recoveryPlan({...j,files:[{name:'data',before:a,after:b}]},{data:a}).status,'STOP');
+console.log('recovery-plan: 7 assertions passed');
