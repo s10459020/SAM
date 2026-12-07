@@ -1,12 +1,12 @@
 {
   "repository": "s10459020/SAM",
-  "sourceCommit": "0b4ce8fff2fd93b1983736c513d3243ccfcba0a6",
-  "managerCommit": "0b4ce8fff2fd93b1983736c513d3243ccfcba0a6",
+  "sourceCommit": "18bc9a97683f799dacec14e8b1ca3a4c65a89023",
+  "managerCommit": "18bc9a97683f799dacec14e8b1ca3a4c65a89023",
   "loaderAbi": "sam-loader/v2",
-  "loaderBytes": 31284,
-  "loaderSha256": "1600a9b2b2c3b8267e2365b3eb86d4f423e048ab5b1fae99ff8192bc21d578d1",
-  "managerTag": "sam-manager-l3-v2-test-v0.3.0",
-  "managerSha256": "67508f6f275a036391a8b51f6e145faacf218a8ef65623be469d8678debaaea9",
-  "managerBytes": 54524,
+  "loaderBytes": 38136,
+  "loaderSha256": "f8b0e5952115a643bfeada8352c16ef1f62960d5c2b75ff87f1c255ecb3ac082",
+  "managerTag": "sam-manager-l3-v2-test-v0.3.1",
+  "managerSha256": "ec6e187fe115d8d8c348f83397b3415ea304076a8ae93651ca29821f6946bc89",
+  "managerBytes": 54620,
   "channel": "test"
 }
