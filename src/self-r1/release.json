@@ -1,10 +1,7 @@
 {
-  "version": "0.3.3",
+  "version": "0.3.4",
   "channel": "test",
   "loaderAbi": "sam-loader/v2",
   "repository": "s10459020/SAM",
-  "releaseTag": "sam-manager-l3-v2-test-v0.3.3",
-  "managerBuildCommit": "d47fbd8a5b2f6b9adea420f5c6a845c725311e9d",
-  "managerSha256": "d5756725c855fc2a808b3a14633cf449f843a3a3be7cc7bfa889862c0a68d75f",
-  "managerManifestSha256": "b0415ba854e338aec90943ecd26175e7377ae76fb98dedab3a4bfd6ee741f0f7"
+  "releaseTag": "sam-manager-l3-v2-test-v0.3.4"
 }
