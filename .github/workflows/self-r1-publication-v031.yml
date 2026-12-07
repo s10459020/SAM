@@ -1,0 +1,93 @@
+name: SELF-R1 v0.3.1 approved Test publication
+on:
+  push:
+    branches: [feature/self-r1-publication-v0.3.1]
+    paths: ['.github/workflows/self-r1-publication-v031.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: self-r1-publication-v031
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/self-r1-publication-v0.3.1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: s10459020/SAM
+      TARGET: 18bc9a97683f799dacec14e8b1ca3a4c65a89023
+      TAG: sam-manager-l3-v2-test-v0.3.1
+      PAGES_BASE: 1af2a9c9520ee03140fec2a3e0fa4f91d7b0dc61
+      STAGING: feature/self-r1-pages-v0.3.1
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: self-r1-candidate
+          run-id: 47771092476
+          github-token: ${{ github.token }}
+          repository: s10459020/SAM
+          path: candidate
+      - name: Verify approved fixed assets and publish seed
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(cat candidate/commit.txt)" = "$TARGET"
+          test "$(gh api repos/$GH_REPO/git/ref/heads/develop --jq .object.sha)" = "$TARGET"
+          test "$(gh api repos/$GH_REPO/git/ref/heads/gh-pages --jq .object.sha)" = "$PAGES_BASE"
+          cd candidate
+          sha256sum -c <<'HASHES'
+          ec6e187fe115d8d8c348f83397b3415ea304076a8ae93651ca29821f6946bc89  release/sam-manager-l3-v2-test.js
+          7b23a6a0edc528031dce4028c0b72451cf076f683f069e130cb464868256eb67  release/sam-manager-l3-v2-test.manifest.json
+          f8b0e5952115a643bfeada8352c16ef1f62960d5c2b75ff87f1c255ecb3ac082  pages/SAM.js
+          d7bfd9ebb474a68c686c5dab65ac358f8f42403d7b4e62f70b7a0b0a3d394290  pages/index.html
+          068caa1ce2ce4f0b53692f25403692698c5a0190c61e736a7640b80ebf5070db  pages/loader-manifest.json
+          HASHES
+          for endpoint in "git/ref/tags/$TAG" "releases/tags/$TAG" "git/ref/heads/$STAGING"; do
+            if gh api "repos/$GH_REPO/$endpoint" >/tmp/lookup 2>/tmp/lookup-error; then
+              echo "Existing object: $endpoint"; exit 1
+            fi
+            grep -q 'HTTP 404' /tmp/lookup-error
+          done
+          gh release create "$TAG" release/sam-manager-l3-v2-test.js release/sam-manager-l3-v2-test.manifest.json --target "$TARGET" --prerelease --latest=false --title "SAM Manager v0.3.1 Test (historical Manager retirement)" --notes "Approved Test fix for historical R2/R4 Manager retirement. Requires repaired Loader ABI v2 for safe App write admission. Preserve data and unknown locks. iPhone supplementary validation pending. Not Official."
+          test "$(gh api repos/$GH_REPO/git/ref/tags/$TAG --jq .object.sha)" = "$TARGET"
+          curl --fail --silent --show-error --location --retry 3 --max-time 60 "https://api.github.com/repos/$GH_REPO/releases/tags/$TAG" -o /tmp/release.json
+          jq -e --arg tag "$TAG" '.tag_name==$tag and .prerelease==true and .draft==false and (.assets|length)==2' /tmp/release.json
+          jq '{id,tag_name,target_commitish,prerelease,draft,assets:[.assets[]|{id,name,size,digest,browser_download_url}]}' /tmp/release.json
+          for f in sam-manager-l3-v2-test.js sam-manager-l3-v2-test.manifest.json; do
+            curl --fail --silent --show-error --location --retry 3 --max-time 60 "https://github.com/$GH_REPO/releases/download/$TAG/$f" -o "/tmp/$f"
+            cmp "release/$f" "/tmp/$f"
+            echo "PUBLIC RELEASE CMP PASS $f"
+          done
+      - name: Prepare exact Pages commit for authorized fast-forward
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git clone --no-tags --single-branch --branch gh-pages "https://github.com/$GH_REPO.git" pages-tree
+          test "$(git -C pages-tree rev-parse HEAD)" = "$PAGES_BASE"
+          cp candidate/pages/SAM.js candidate/pages/index.html candidate/pages/loader-manifest.json pages-tree/
+          git -C pages-tree add SAM.js index.html loader-manifest.json
+          test "$(git -C pages-tree diff --cached --name-only | sort | paste -sd,)" = "SAM.js,index.html,loader-manifest.json"
+          git -C pages-tree -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Deploy approved v0.3.1 Test Loader repair exact CI assets"
+          git -C pages-tree push origin "HEAD:refs/heads/$STAGING"
+          echo "PAGES_CANDIDATE $(git -C pages-tree rev-parse HEAD)"
+      - name: Verify public HTTPS installer after Pages deployment
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The authorized connector fast-forwards gh-pages; only read public URLs here.
+          for attempt in $(seq 1 40); do
+            ok=1
+            for f in SAM.js index.html loader-manifest.json; do
+              if ! curl --fail --silent --show-error --location --max-time 10 "https://s10459020.github.io/SAM/$f" -o "/tmp/pages-$f" || ! cmp -s "candidate/pages/$f" "/tmp/pages-$f"; then ok=0; break; fi
+            done
+            if [ "$ok" = 1 ]; then
+              echo "PUBLIC PAGES CMP PASS 3/3"
+              sha256sum /tmp/pages-SAM.js /tmp/pages-index.html /tmp/pages-loader-manifest.json
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Public Pages not yet equal to approved assets"; exit 1
