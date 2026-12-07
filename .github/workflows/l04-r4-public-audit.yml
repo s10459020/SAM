@@ -1,0 +1,27 @@
+name: L04 R4 public HTTPS audit
+on:
+  push:
+    branches: [feature/l04-r4-public-audit]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 82c9be292ff6cb882fe6868acc0faa692c105935
+          persist-credentials: false
+      - name: Anonymous HTTPS exact bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in SAM.js index.html loader-manifest.json; do
+            curl --fail --silent --show-error --proto '=https' --max-time 30 --retry 3 "https://s10459020.github.io/SAM/$f" -o "/tmp/$f"
+            cmp "$f" "/tmp/$f"
+            sha256sum "/tmp/$f"
+            echo "PUBLIC CMP PASS $f"
+          done
+          curl --fail --silent --show-error --proto '=https' --max-time 30 https://s10459020.github.io/SAM/ -o /tmp/root.html
+          cmp index.html /tmp/root.html
+          echo 'PUBLIC ROOT CMP PASS'
