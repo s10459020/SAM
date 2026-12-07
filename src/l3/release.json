@@ -1,7 +1,7 @@
 {
-  "managerVersion": "0.2.1",
+  "managerVersion": "0.2.2",
   "channel": "test",
   "loaderAbi": "sam-loader/v1",
   "repository": "s10459020/SAM",
-  "releaseTag": "sam-manager-l3-test-v0.2.1"
+  "releaseTag": "sam-manager-l3-test-v0.2.2"
 }
