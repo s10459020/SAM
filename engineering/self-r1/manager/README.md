@@ -18,3 +18,5 @@
 
 ## C02 正式評估
 30/30 Node（含 native doubles integration）+ 5/5 Chromium GUI group；bundle describe/health/ABI reject PASS；可重現 bundle CMP PASS，原 App 模組 5/5 原樣。Manager 端來源、確認、驗證、階段 GUI、取消晚到、host adoption/handoff、new session confirm/cleanup 與 App 隔離均有實際工程及隔離測試證據，C02 依其 Manager 工程範圍 PASS。C03/C04/C05 不認列；iPhone 自動交接、持久寫點與原生安全未證。C02 本地自驗，非第三方；人工作業工時、額度未知。使用者未要求 GitHub integration，此階段依 L10-C05 後置整合。
+
+2026-12-07 C04：native.js 已增有限 presentation lease 的接替路徑；Manager 自己載入 HTML、主導更新，正常共享 view 接替不等待使用者關頁。其成對實際工程驗收與真機限制見相鄰 loader/README.md 末節。原 C02 證據及 manifest 以初始 GitHub commit 定位，非當前維護封裝。

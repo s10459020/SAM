@@ -2,4 +2,9 @@ PASS 1 exclusive-copy competitor retains foreign token, cannot write or steal
 PASS 2 same host reentry refused while previous run active; two contexts cannot adopt stale epoch
 PASS 3 wrong cached module identity cannot pass pending health; confirmed payload preserved
 PASS 4 negative native capability: without presentation close old run cannot auto-handoff; explicit simulated closure permits new version
-TOTAL PASS 4
+PASS 5 shared presentation keeps same visible WebView across actual Manager handoff without old dismiss
+PASS 6 presentation lease refuses concurrent ownership and use after release
+PASS 7 consecutive explicitly requested handoffs preserve single confirmed version; no orphaned presentation cap
+Error: INJECT_RELOAD_FAILURE
+PASS 8 shared surface reload failure leaves prior and pending untouched; error after actual simulated dismissal
+TOTAL PASS 8
