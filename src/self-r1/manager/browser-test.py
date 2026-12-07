@@ -27,5 +27,7 @@ with sync_playwright() as w:
  f=next(f for f in frames if f['manager']['version']=='0.0.3');render(f);assert '0.0.3' in page.locator('#version').inner_text();assert '更新入口' not in html;assert not errors
  print('PASS new session DOM renders new version, no legacy Loader update instruction; no page errors')
  f=next(f for f in frames if f['phase']=='LOCAL');f={**f,'app':{'status':'ENTRY_MISSING','version':'0.1.1'},'actions':['REPAIR_ENTRY','REFRESH','EXIT']};render(f);assert 'ENTRY_MISSING' in page.locator('#appState').inner_text();assert page.locator('[data-action=REPAIR_ENTRY]').inner_text()=='重新建立 MoneyWidget 入口';page.locator('[data-action=REPAIR_ENTRY]').click();assert page.evaluate('window.takeEvent()')['action']=='REPAIR_ENTRY';print('PASS missing entry repair action and bridge')
+ f={**f,'app':{'status':'SAFE_STOP','error':'R2_MANAGER_LOCK_UNKNOWN'},'actions':['DIAGNOSE','REFRESH','EXIT'],'diagnostic':None};render(f);assert not page.locator('#diagnostic').is_visible();page.locator('[data-action=DIAGNOSE]').click();assert page.evaluate('window.takeEvent()')['action']=='DIAGNOSE'
+ report={'diagnostic':'SAM-R2-D1','branch':'LOCK_PREFIX_MISMATCH','format':'UUID'};f={**f,'diagnostic':report,'actions':['DIAGNOSE','COPY_DIAGNOSTIC','REFRESH','EXIT']};render(f);assert json.loads(page.locator('#diagnostic').inner_text())==report;page.locator('[data-action=COPY_DIAGNOSTIC]').click();assert page.evaluate('window.takeEvent()')['action']=='COPY_DIAGNOSTIC';assert not errors;print('PASS SAFE_STOP diagnostic and explicit copy event, text-only report')
  browser.close()
-print('TOTAL PASS 6 (Chromium, not iPhone)')
+print('TOTAL PASS 7 (Chromium, not iPhone)')
