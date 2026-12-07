@@ -20,3 +20,8 @@
 
 ## C03 評估
 C03 最小 Loader、固定種子契約、實際雙 bundle 與固定單檔入口、合法合成初裝/離線/通道隔離/明確恢復及精確過渡安全界線均已交付且隔離測試通過，判定 C03 PASS（工程 Check，非發布或原生驗收）。C04/C05/L06 尚未完成；不將 v1 保留與寫入停止冒認已遷移或 App 已可寫。未修改 GitHub、Pages、正式規範、手機及真實財務；沒有新增 CI 或監測制度。本地自驗，非第三方，人工工時/額度未知。下一步 C04，重用本包與固定 C02 源碼，必要修正後再整合 C05。
+
+## 2026-12-07｜GitHub 原生保存及 C04 局部回歸
+- 來源：本分支初始 commit `7fc98068e4dea60575ca8490d95da4d5a61e4afd` 的 45 個原始解封檔案，與 C02/C03 固定包的每一非嵌套 ZIP 成員 Git blob SHA 一致；C03 內的 C02 ZIP 是原 C02 的逐位元重複。舊 ZIP 路徑只屬歷史引用。`build-fixtures.py` 改由相鄰 `manager/src`、`build.py`、`base.js` 重建，三個 fixture 比對 PASS，無需 ZIP。所有原始源碼與測試日誌仍可由初始 commit 定位。不是產品整合或發布。
+- 本輪本機 `node test.js` 15/15；`node c04-fault.js` 90/90（5 個階段合計 30 個實際持久變更點，before/after/torn；mkdir/remove 的 torn 為 after 模擬，非實際撕裂）；`node c04-crash.js` 60/60（30 點前後直接終止子程序，無 finally，重新讀取）；`node c04-lifecycle.js` 4/4（競爭鎖、重入/跨 session、錯 cache 身分及不關頁反例）。Node 真實檔案＋Scriptable doubles，不是 iOS 物理原子性證據。使用原 App 合成資料（schema1/2）與入口保全。已有 C02 來源、取消晚到及 Chromium 證據引用，不重跑無改動模組。
+- 反例：保留 WebView present 未完成時，pending 已提交且原版仍在，但新版未載入；模擬關閉後才接替。公開 API `https://docs.scriptable.app/webview/` 有 loadHTML/present/evaluateJavaScript，present 的 Promise 在關閉後完成，無明載程式化 dismiss。現行工程不符合無人工關頁目標；下一輪研究同一 WebView 由新 session 接替的有限宿主介面（不把 GUI 移回 Loader）；未採用人工關頁/下次啟動退化。原生排他/實機資料准入/舊 v1 writer 解除仍未知；不清未知鎖、不操作手機。C04 OPEN。

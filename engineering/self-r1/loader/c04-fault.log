@@ -1,0 +1,6 @@
+POINTS seed 8 writeText:SAM-L3-loader-v2-lock-00000000000000000000000000000001.tmp copy:SAM-L3-loader-v2-lock.json remove:SAM-L3-loader-v2-lock-00000000000000000000000000000001.tmp mkdir:SAM-L3-loader-v2 mkdir:test write:manager.js writeText:current.json remove:SAM-L3-loader-v2-lock.json
+POINTS adopt 6 writeText:SAM-L3-loader-v2-lock-00000000000000000000000000000013.tmp copy:SAM-L3-loader-v2-lock.json remove:SAM-L3-loader-v2-lock-00000000000000000000000000000013.tmp write:manager.js writeText:current.json remove:SAM-L3-loader-v2-lock.json
+POINTS confirm 5 writeText:SAM-L3-loader-v2-lock-00000000000000000000000000000020.tmp copy:SAM-L3-loader-v2-lock.json remove:SAM-L3-loader-v2-lock-00000000000000000000000000000020.tmp writeText:current.json remove:SAM-L3-loader-v2-lock.json
+POINTS cleanup 6 writeText:SAM-L3-loader-v2-lock-00000000000000000000000000000023.tmp copy:SAM-L3-loader-v2-lock.json remove:SAM-L3-loader-v2-lock-00000000000000000000000000000023.tmp remove:manager.js writeText:current.json remove:SAM-L3-loader-v2-lock.json
+POINTS recover 5 writeText:SAM-L3-loader-v2-lock-00000000000000000000000000000019.tmp copy:SAM-L3-loader-v2-lock.json remove:SAM-L3-loader-v2-lock-00000000000000000000000000000019.tmp writeText:current.json remove:SAM-L3-loader-v2-lock.json
+TOTAL PASS 90 valid snapshot 71 safe-stop/unknown lock 19

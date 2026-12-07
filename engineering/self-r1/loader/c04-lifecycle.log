@@ -1,0 +1,5 @@
+PASS 1 exclusive-copy competitor retains foreign token, cannot write or steal
+PASS 2 same host reentry refused while previous run active; two contexts cannot adopt stale epoch
+PASS 3 wrong cached module identity cannot pass pending health; confirmed payload preserved
+PASS 4 negative native capability: without presentation close old run cannot auto-handoff; explicit simulated closure permits new version
+TOTAL PASS 4
