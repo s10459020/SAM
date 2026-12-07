@@ -19,6 +19,15 @@ for v,name,asset,n,h in fixtures:
   with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'SAM-L03-ci'}),timeout=40) as resp:f.write_bytes(resp.read(n+1))
  assert f.stat().st_size==n and sha(f)==h,(name,'FIXTURE_HASH')
 print('PASS public fixture exact hashes 4/4',flush=True)
+old_product=out/'old-product';old_product.mkdir(exist_ok=True)
+for name,n,h in [('sam-manager-l3-test.js',40814,'7ab07bd8cdcd2ea7050c3c50c5c827eda003a6345e815279af3ebf840a37ea84'),('sam-manager-l3-test.manifest.json',463,'abc86cb06086f4e3ab69d83f29a6c03cecb3364e49731a0315435a9e4baa6762')]:
+ f=old_product/name
+ if a.fixtures:f.write_bytes((a.fixtures/'old-product'/name).read_bytes())
+ else:
+  url='https://github.com/s10459020/SAM/releases/download/sam-manager-l3-test-v0.2.0/'+name
+  with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'SAM-L04-R2-ci'}),timeout=40) as resp:f.write_bytes(resp.read(n+1))
+ assert f.stat().st_size==n and sha(f)==h,(name,'OLD_PRODUCT_HASH')
+print('PASS old published Manager exact hashes 2/2',flush=True)
 run('loader-build-a',[sys.executable,'build.py'],root/'l01');loader=root/'l01/build/SAM.js';loader_sha=sha(loader);assert loader.stat().st_size>20524;fixed=loader.read_bytes();run('loader-build-b',[sys.executable,'build.py'],root/'l01');assert loader.read_bytes()==fixed
 product=out/'release';product2=out/'repeat';prodargs=[sys.executable,'build.py','--channel','test','--version',version,'--commit',manager_commit];run('manager-build-a',prodargs+['--out',str(product)]);run('manager-build-b',prodargs+['--out',str(product2)]);assert all((product2/f.name).read_bytes()==f.read_bytes() for f in product.iterdir());shutil.rmtree(product2)
 if 'managerBuildCommit' in rel:
@@ -27,9 +36,9 @@ for v,letter,commit in [('0.0.1','a','1'*40),('0.0.2','b','2'*40)]:run('fixture-
 for f in list((root/'src').glob('*.js'))+list((root/'l01/src').glob('*.js'))+list(product.glob('*.js')) :subprocess.run(['node','--check',str(f)],check=True)
 subprocess.run(['node','--input-type=module','--check'],input=loader.read_bytes(),check=True)
 run('loader-regression',['node','--test','tests/loader.test.cjs','tests/native.test.cjs'],root/'l01')
-run('manager-functional',['node','--test','tests/manager.test.cjs','tests/pair.test.cjs'],env={'SAM_PRODUCT_DIR':str(product)});
+run('manager-functional',['node','--test','tests/manager.test.cjs','tests/pair.test.cjs'],env={'SAM_PRODUCT_DIR':str(product),'SAM_OLD_PRODUCT_DIR':str(old_product)});
 for k in ('INSTALL','UPDATE','REMOVE','ROLLBACK'):run('manager-fault-'+k.lower(),['node','--test','tests/fault.test.cjs'],env={'FAULT_KIND':k})
-run('manager-browser',[sys.executable,'tests/browser.py']);run('product-identity',['node','--test','tests/product.test.cjs'],env={'SAM_PRODUCT_DIR':str(product),'SAM_BUILD_COMMIT':manager_commit})
+run('manager-browser',[sys.executable,'tests/browser.py']);run('progress-browser',[sys.executable,'tests/progress-browser.py']);run('product-identity',['node','--test','tests/product.test.cjs'],env={'SAM_PRODUCT_DIR':str(product),'SAM_BUILD_COMMIT':manager_commit})
 run('pages-build',[sys.executable,'pages.py','--loader',str(loader),'--manager-manifest',str(product/'sam-manager-l3-test.manifest.json'),'--loader-commit',a.commit,'--loader-sha',loader_sha,'--out',str(out/'pages')]);run('pages-browser',[sys.executable,'tests/pages.test.py',str(out/'pages')]);
 # Second Pages build proves exact fixed content, no timestamp.
 with tempfile.TemporaryDirectory() as d:
