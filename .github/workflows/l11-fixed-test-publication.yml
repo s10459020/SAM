@@ -1,0 +1,97 @@
+name: L11 fixed loader exact Test publication preparation
+on:
+  push:
+    branches: [feature/l11-fixed-test-publication]
+    paths: ['.github/workflows/l11-fixed-test-publication.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  prepare:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l11-fixed-test-publication'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: s10459020/SAM
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7f0b8dc115155465a7cb51f818bc84e00d7e1e99
+          path: pages
+      - name: Verify exact completed CI and artifact
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/48002913381 --jq '.head_sha+" "+.conclusion')" = 'e218a6d1469e5b8d385a1812e520a9e293f424e4 success'
+          gh api repos/$GH_REPO/actions/runs/48002913381/artifacts > /tmp/artifacts.json
+          python - <<'PY'
+          import json
+          a=[x for x in json.load(open('/tmp/artifacts.json'))['artifacts'] if x['name']=='l11-fixed-test' and not x['expired']]
+          assert len(a)==1 and a[0]['id']==16141827504 and a[0]['size_in_bytes']==66816 and a[0]['digest']=='sha256:e12eff8a946cd710b97f61f9b52c36c0d4ba63c8f7ba1e19542d846b6de6e547'
+          PY
+          gh api repos/$GH_REPO/actions/artifacts/16141827504/zip > /tmp/acceptance.zip
+          echo 'e12eff8a946cd710b97f61f9b52c36c0d4ba63c8f7ba1e19542d846b6de6e547  /tmp/acceptance.zip' | sha256sum -c
+          mkdir acceptance
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          with ZipFile('/tmp/acceptance.zip') as z:
+              assert sorted(z.namelist())==['fixed-SAM.js','fixed-SAM.manifest.json','module-manifest.json','module.js']
+              assert z.testzip() is None
+              for name in z.namelist(): Path('acceptance',name).write_bytes(z.read(name))
+          PY
+      - name: Prepare exact Test candidate
+        working-directory: pages
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '7f0b8dc115155465a7cb51f818bc84e00d7e1e99'
+          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = '7f0b8dc115155465a7cb51f818bc84e00d7e1e99'
+          test -z "$(git ls-remote origin refs/heads/feature/l11-fixed-test-pages)"
+          python - <<'PY'
+          from pathlib import Path
+          import json,hashlib,base64
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          a=Path('../acceptance');raw=(a/'fixed-SAM.js').read_bytes();mraw=(a/'fixed-SAM.manifest.json').read_bytes();m=json.loads(mraw)
+          assert m=={'schema':'sam-l11-acceptance/v1','scope':'synthetic-test-only','sourceCommit':'e218a6d1469e5b8d385a1812e520a9e293f424e4','bytes':len(raw),'sha256':sha(raw)}
+          p=Path('index.html');s=p.read_text();assert sha(p.read_bytes())=='ea82fcd4ad9fa5f1ba007b049d3aa019b2543b166d5cb07e95deaeb240b04a6e'
+          old=Path('test/SAM.js').read_bytes();oldm=json.loads(Path('test/manifest.json').read_bytes())
+          assert sha(old)==oldm['sha256']=='4802951f765399b19ca4123bdc36a917ac5eca8bbc4fb9515f6ddfdec2d211bd'
+          assert sha(Path('SAM.js').read_bytes())=='aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c'
+          assert sha(Path('loader-manifest.json').read_bytes())=='393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa'
+          anchor='const expected='+json.dumps(oldm,separators=(',',':'))+',encoded="'+base64.b64encode(old).decode()+'"'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,'const expected='+json.dumps(m,separators=(',',':'))+',encoded="'+base64.b64encode(raw).decode()+'"')
+          mod=(a/'module.js').read_bytes();mmraw=(a/'module-manifest.json').read_bytes();mm=json.loads(mmraw)
+          assert mm=={'schema':'sam-test-module/v1','scope':'synthetic-test-only','abi':'sam-test-loader/v1','version':1,'sourceCommit':'e218a6d1469e5b8d385a1812e520a9e293f424e4','bytes':len(mod),'sha256':sha(mod)}
+          Path('test/module.js').write_bytes(mod);Path('test/module-manifest.json').write_bytes(mmraw)
+          edits=[('共用儲存集中驗收 Test','SAM 固定 Test Loader'),('先結束原有 SAM 執行，再複製完整 SAM.js，替換 Scriptable 中原有名為 SAM 的腳本。不要新增腳本，不必重啟手機。','僅首次遷移：結束舊 SAM，複製並貼入原有同名 SAM 腳本。之後更新 Test 模組不必貼碼。不要新增腳本，不必重啟手機。'),('只使用隔離合成資料；舊版與財務資料不修改。執行 SAM 後選擇共用儲存探驗，建立挑戰碼並填入暫時 SAM Widget 的參數。核對回應後複製完整結果。原平台集中驗收仍可選擇。返回 ABI 2 使用下方原版安裝入口。','固定 Loader 內選擇一鍵更新 Test，下載驗證後確認安裝；Widget 不自行更新。原生探驗與正式財務隔離。返回 ABI 2 使用下方原版安裝入口。'),('直接檢查 Test 更新（需新版 SAM）','直接一鍵更新 Test（先安裝固定 Loader）')]
+          for old_text,new_text in edits:
+              assert s.count(old_text)==1
+              s=s.replace(old_text,new_text)
+          assert 'https://open.scriptable.app/run/SAM?action=update' in s
+          assert base64.b64decode(s.split('encoded="')[-1].split('"')[0])==raw
+          assert base64.b64decode(s.split('},encoded="')[1].split('"')[0])==Path('SAM.js').read_bytes()
+          p.write_text(s);Path('test/SAM.js').write_bytes(raw);Path('test/manifest.json').write_bytes(mraw)
+          Path('/tmp/assist-page.js').write_text(s.rsplit('<script>',1)[1].split('</script>')[0])
+          PY
+          node --check /tmp/assist-page.js
+          node --input-type=commonjs <<'JS'
+          const fs=require('fs'),vm=require('vm'),assert=require('assert/strict'),crypto=require('crypto');
+          const src=fs.readFileSync('/tmp/assist-page.js','utf8'),raw=fs.readFileSync('test/SAM.js','utf8');
+          async function run(fail){
+            let handler,copied=null;const area={focus(){},select(){}},button={disabled:true,addEventListener:(n,f)=>handler=f},status={},download={},window={location:{href:'unchanged'}};
+            const ids={l11copy:button,l11status:status,l11code:area,l11download:download};
+            vm.runInNewContext(src,{document:{getElementById:id=>ids[id]},atob,TextDecoder,TextEncoder,crypto:crypto.webcrypto,navigator:{clipboard:{writeText:async s=>{if(fail)throw Error('DENIED');copied=s}}},window});
+            for(let i=0;i<100&&button.disabled;i++)await new Promise(r=>setTimeout(r,10));
+            assert.equal(button.disabled,false);await handler();
+            if(fail){assert.equal(window.location.href,'unchanged');assert.equal(area.value,raw);assert.equal(area.hidden,false);assert.equal(copied,null)}
+            else{assert.equal(copied,raw);assert.equal(window.location.href,'scriptable:///open/SAM')}
+          }
+          (async()=>{await run(false);await run(true);console.log('PASS verified copy/navigation and denied fallback')})().catch(e=>{console.error(e);process.exitCode=1})
+          JS
+          sha256sum SAM.js loader-manifest.json index.html test/SAM.js test/manifest.json test/module.js test/module-manifest.json
+          git add index.html test/SAM.js test/manifest.json test/module.js test/module-manifest.json
+          test "$(git diff --cached --name-only | sort | tr '\n' ' ')" = 'index.html test/SAM.js test/manifest.json test/module-manifest.json test/module.js '
+          git -c user.name='SAM acceptance build' -c user.email='actions@users.noreply.github.com' commit -m 'Publish fixed Loader synthetic acceptance candidate'
+          git push origin HEAD:refs/heads/feature/l11-fixed-test-pages
+          echo "PAGES_CANDIDATE=$(git rev-parse HEAD)"
