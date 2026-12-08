@@ -1,0 +1,11 @@
+{
+  "schema": "sam-component-artifact/v1",
+  "componentId": "bootstrap",
+  "file": "SAM-Bootstrap.js",
+  "channel": "test",
+  "version": "1.0.0",
+  "commit": "7833e22de575bb329f959b84a488b4b82cf026c5",
+  "bytes": 6969,
+  "sha256": "b9e938b2267df81040dcea15af96a776ab13d5a5335a77a7a72bf909d2eb1508",
+  "requires": []
+}
