@@ -1,0 +1,39 @@
+name: SAM R5 Core candidate verification
+on:
+  push:
+    branches: [feature/r5-core-integration]
+    paths: ['engineering/r5-core/**', '.github/workflows/r5-core-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reproduce complete core and check fixed source
+        working-directory: engineering/r5-core
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 build.py
+          SAM_BUILD_OUT=/tmp/sam-r5-rebuild python3 build.py
+          cmp built/SAM.js /tmp/sam-r5-rebuild/SAM.js
+          cmp built/Installer.js /tmp/sam-r5-rebuild/Installer.js
+          sha256sum built/*.js
+      - name: Verify actual product entry and recovery cases
+        working-directory: engineering/r5-core
+        run: |
+          set -o pipefail
+          node tests/r5-deployment.cjs | tee /tmp/r5-deploy.log
+          grep -F '13/13 expected outcomes' /tmp/r5-deploy.log
+          node tests/core-integration.cjs | tee /tmp/r5-core.log
+          grep -F '9/9 passed' /tmp/r5-core.log
+          node tests/release-integration.cjs | tee /tmp/r5-release.log
+          grep -F '3/3 passed' /tmp/r5-release.log
+      - name: Stage fixed-commit fixture manifests (no publication)
+        working-directory: engineering/r5-core
+        run: |
+          python3 stage-release.py --sam-version 0.0.0 --installer-version 0.0.0 --commit "$GITHUB_SHA" --out /tmp/sam-r5-staged
+          cmp built/SAM.js /tmp/sam-r5-staged/sam/SAM.js
+          cmp built/Installer.js /tmp/sam-r5-staged/installer/Installer.js
