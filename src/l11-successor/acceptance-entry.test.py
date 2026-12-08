@@ -47,11 +47,15 @@ with sync_playwright() as pw:
    async evaluateJavaScript(code,callback){
     must(callback===false,'PRIMITIVE_ONLY');
     const w=this.frame.contentWindow;
-    if(this.ui&&code.startsWith('window.render(')){const f=JSON.parse(code.slice(14,-1));frames.push(f.title);console.log('UI '+f.title+' / '+f.actions.map(x=>x[0]).join(','))}
-    if(this.ui&&code==='window.take()'){
-      const b=w.document.querySelector('button');
-      if(b&&!b.disabled){if(copied.length===0||b.textContent==='執行集中驗收')b.click();else if(b.textContent==='一鍵複製完整結果')b.click();else{this.close();return ''}}
-    }
+    // The native evaluateJavaScript bridge is privileged. Browser in-page
+    // eval on the srcdoc frame is subject to CSP; invoke the exact controlled
+    // functions instead, preserving the shipped CSP and actual DOM handlers.
+    if(this.ui){try{
+      must(typeof w.render==='function'&&typeof w.take==='function','UI_FUNCTIONS_MISSING');
+      if(code.startsWith('window.render(')){const f=JSON.parse(code.slice(14,-1));frames.push(f.title);const v=w.render(f);console.log('UI '+f.title+' / '+f.actions.map(x=>x[0]).join(',')+' / '+v);must(typeof v==='string','UI_RESULT');return v}
+      if(code==='window.take()'){const b=w.document.querySelector('button');if(b&&!b.disabled){if(b.textContent==='再次複製'){this.close();return ''}b.click()}const v=w.take();must(typeof v==='string','UI_EVENT');return v}
+      throw Error('UNKNOWN_UI_EXPRESSION');
+    }catch(e){this.close?.();console.log('UI_ERROR '+String(e));throw e}}
     const v=w.eval(code);must(['string','boolean','number'].includes(typeof v),'RESULT_TYPE');return v
    }
   }
