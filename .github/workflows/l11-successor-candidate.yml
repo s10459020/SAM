@@ -1,0 +1,37 @@
+name: L11 successor isolated candidate validation
+on:
+  push:
+    branches: [feature/l11-successor-integrated]
+    paths: ['src/l11-successor/**', '.github/workflows/l11-successor-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l11-successor-integrated'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Build and run isolated candidate regression
+        working-directory: src/l11-successor
+        run: |
+          set -euo pipefail
+          python build-native.py
+          sha256sum built/*.js | tee /tmp/l11-build.sha
+          python build-native.py
+          sha256sum -c /tmp/l11-build.sha
+          for t in async-platform async-manager native-adapters lifecycle-integrated native-integration; do node "$t.test.js"; done
+      - name: Real browser storage integration
+        working-directory: src/l11-successor
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+          python browser-platform.test.py
