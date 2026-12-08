@@ -8,7 +8,7 @@ function idbTransaction(req) {
   if(!['head','snapshot','read','blob','commit'].includes(req.kind))return fail('RPC_KIND');
   const open=indexedDB.open(req.db,1);
   open.onerror=()=>fail(open.error);open.onblocked=()=>fail('DB_BLOCKED');
-  open.onupgradeneeded=()=>{const d=open.result;d.createObjectStore('control');d.createObjectStore('revisions');d.createObjectStore('programs');d.createObjectStore('appdata');};
+  open.onupgradeneeded=()=>{if(req.existingOnly===true){open.transaction.abort();fail('DB_NOT_PRESENT');return}const d=open.result;d.createObjectStore('control');d.createObjectStore('revisions');d.createObjectStore('programs');d.createObjectStore('appdata');};
   open.onsuccess=()=>{
    const db=open.result;if(failed){db.close();return}let tx,result;
    try{
