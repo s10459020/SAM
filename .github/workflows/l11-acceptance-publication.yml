@@ -1,0 +1,68 @@
+name: L11 acceptance installation page candidate
+on:
+  push:
+    branches: [feature/l11-acceptance-publication]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  prepare:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l11-acceptance-publication'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: s10459020/SAM
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '8a80652fd4af3c42a5d67a983f3762b45dee98ac'
+          path: pages
+      - uses: actions/download-artifact@v4
+        with:
+          name: l11-install-acceptance
+          run-id: 47957192268
+          repository: s10459020/SAM
+          github-token: ${{ github.token }}
+          path: acceptance
+      - name: Verify fixed artifact and prepare isolated Pages commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/47957192268 --jq '.head_sha+" "+.conclusion')" = '76aef109bf1b4c15ec1fbad6f3aa3c9a63cf5131 success'
+          test "$(gh api repos/$GH_REPO/actions/artifacts/16120558497 --jq '.workflow_run.id')" = '47957192268'
+          printf '%s  %s\n' e37a51a20831b3492095744a01428b63d5f53b8384a7ef6ec228785d25c39dbe acceptance/SAM-acceptance.js 7cd5eedd3a724ca25beeea61973b4c4c90571c695c1dbe4cbe42b4afc78bc444 acceptance/SAM-acceptance.manifest.json aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c pages/SAM.js 6000e2058b3cf66a6299606c550fb5c8d3224e0999a8d8da7b2dd25b1b55ef74 pages/index.html 393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa pages/loader-manifest.json | sha256sum -c
+          cd pages
+          test "$(git rev-parse HEAD)" = '8a80652fd4af3c42a5d67a983f3762b45dee98ac'
+          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = '8a80652fd4af3c42a5d67a983f3762b45dee98ac'
+          test -z "$(git ls-remote origin refs/heads/feature/l11-acceptance-pages)"
+          python - <<'PY'
+          from pathlib import Path
+          import json,hashlib,base64,shutil
+          a=Path('../acceptance')
+          raw=(a/'SAM-acceptance.js').read_bytes()
+          m=json.loads((a/'SAM-acceptance.manifest.json').read_text())
+          assert m=={'schema':'sam-l11-acceptance/v1','scope':'synthetic-test-only','sourceCommit':'76aef109bf1b4c15ec1fbad6f3aa3c9a63cf5131','bytes':len(raw),'sha256':hashlib.sha256(raw).hexdigest()}
+          assert raw.decode('utf-8').encode('utf-8')==raw
+          d=Path('test');d.mkdir(exist_ok=False)
+          (d/'SAM.js').write_bytes(raw)
+          shutil.copyfile(a/'SAM-acceptance.manifest.json',d/'manifest.json')
+          p=Path('index.html');s=p.read_text()
+          anchor='<p class="sub">Loader ABI 2 · 測試通道</p>'
+          assert s.count(anchor)==1 and s.count('</main>')==1 and s.count('</body></html>')==1
+          section='<p class="sub">L11 後繼平台 · 集中實機驗收</p><section><h2>集中驗收 Test</h2><p>先結束原有 SAM 執行，再複製完整 SAM.js，替換 Scriptable 中原有名為 SAM 的腳本。不要新增腳本，不必重啟手機。</p><p>只使用隔離合成資料；舊版與財務資料不修改。完成驗收後如需返回原有 SAM，使用下方原版安裝入口。</p><button id="l11copy" disabled>一鍵複製 SAM.js（集中驗收）</button><a class="download" id="l11download" download="SAM.js">下載 SAM.js</a><p id="l11status" role="status">正在核對完整程式與摘要…</p><textarea id="l11code" readonly hidden aria-label="完整驗收程式"></textarea></section><details><summary>返回原有 SAM（ABI 2）</summary>'
+          s=s.replace(anchor,section).replace('</main>','</details></main>')
+          code='''<script>(()=>{"use strict";const expected=__MANIFEST__,encoded="__BASE64__",status=document.getElementById("l11status"),button=document.getElementById("l11copy"),area=document.getElementById("l11code");let verified=null;(async()=>{try{const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));if(bytes.length!==expected.bytes)throw Error("BYTES");const actual=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");if(actual!==expected.sha256)throw Error("HASH");const code=new TextDecoder("utf-8",{fatal:true}).decode(bytes);if(new TextEncoder().encode(code).length!==expected.bytes)throw Error("ENCODING");verified=code;document.getElementById("l11download").href="test/SAM.js";button.disabled=false;status.textContent="完整驗收程式已驗證。"}catch(e){status.textContent="驗證失敗，不要貼入："+String(e.message)}})();button.addEventListener("click",async()=>{if(verified===null)return;button.disabled=true;try{await navigator.clipboard.writeText(verified);status.textContent="已複製完整 SAM.js。"}catch(e){area.hidden=false;area.value=verified;area.focus();area.select();status.textContent="剪貼簿不可用，請全選複製；未宣稱複製成功。"}finally{button.disabled=false}})})();</script>'''
+          code=code.replace('__MANIFEST__',json.dumps(m,separators=(',',':'))).replace('__BASE64__',base64.b64encode(raw).decode())
+          s=s.replace('</body></html>',code+'</body></html>');p.write_text(s)
+          assert base64.b64decode(s.split('encoded="')[-1].split('"')[0])==raw
+          assert base64.b64decode(s.split('},encoded="')[1].split('"')[0])==Path('SAM.js').read_bytes()
+          print('PASS both complete installer byte payloads preserved and bound to digest')
+          PY
+          sha256sum SAM.js loader-manifest.json index.html test/SAM.js test/manifest.json
+          git add index.html test/SAM.js test/manifest.json
+          test "$(git diff --cached --name-only | sort | tr '\n' ' ')" = 'index.html test/SAM.js test/manifest.json '
+          git -c user.name='SAM acceptance build' -c user.email='actions@users.noreply.github.com' commit -m 'Expose isolated L11 Test installer, preserve ABI 2 rollback'
+          git push origin HEAD:refs/heads/feature/l11-acceptance-pages
+          echo "PAGES_CANDIDATE=$(git rev-parse HEAD)"
+          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = '8a80652fd4af3c42a5d67a983f3762b45dee98ac'
