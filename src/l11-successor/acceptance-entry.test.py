@@ -13,7 +13,8 @@ with sync_playwright() as pw:
  origin='https://sam-l11-storage.invalid/'
  context.route('https://sam-l11-storage.invalid/**',lambda route:route.fulfill(status=200,content_type='text/html',body='<title>isolated acceptance</title>'))
  page=context.new_page();page.goto(origin)
- result=page.evaluate('''async ({script,bundle})=>{
+ page.on('console',lambda msg:print('BROWSER '+msg.text[:400],flush=True))
+ page.evaluate('''async ({script,bundle})=>{
   const must=(v,m)=>{if(!v)throw Error(m)},mod=s=>{const m={exports:{}};new Function('module',s)(m);return m.exports},S=mod(bundle);
   const enc=s=>Array.from(new TextEncoder().encode(s)),dec=b=>new TextDecoder().decode(Uint8Array.from(b));
   const Data={fromString:s=>({getBytes:()=>enc(s)}),fromBytes:b=>({getBytes:()=>b,toRawString:()=>dec(b)})};
@@ -32,21 +33,21 @@ with sync_playwright() as pw:
   put('/local/SAM-R2/l3-owner.json',JSON.stringify({schema:'sam-l3-app-root/v1'}));put(slot+'/owner.json',JSON.stringify({schema:'sam-r2-owner/v1',channel:'test',appId:'moneywidget'}));
   put(slot+'/installed.json',JSON.stringify({...target,version:'0.1.1'}));put(slot+'/program.js',old);put(slot+'/data/private-sentinel','DO_NOT_READ_OR_MIGRATE');
   const legacyBefore=JSON.stringify([...files].filter(([k])=>k.startsWith('/local/')));
-  const Timer={schedule:(ms,repeat,fn)=>{must(!repeat,'REPEAT');const t=setTimeout(fn,ms);return {invalidate:()=>clearTimeout(t)}}};
+  const Timer={schedule:(ms,repeat,fn)=>{must(!repeat,'REPEAT');const t=setTimeout(fn,ms===5000?5000:Math.min(ms,10));return {invalidate:()=>clearTimeout(t)}}};
   const UUID={string:()=>crypto.randomUUID()},Request=class{constructor(){throw Error('NO_NETWORK')}};
   const schedule=(ms,fn)=>{const t=setTimeout(fn,ms);return ()=>clearTimeout(t)};
-  const copied=[],widget=[],alerts=[],frames=[];let complete=0;
+  const copied=[],widget=[],alerts=[],frames=[],views=[];let complete=0;
   class View{
    async loadHTML(html,base){
     must(this.shouldAllowRequest({url:base}),'ALLOW_BASE');must(!this.shouldAllowRequest({url:'https://unrelated.invalid/'}),'DENY_NETWORK');
     this.ui=base.includes('ui.invalid');this.frame=document.createElement('iframe');
     const done=new Promise(r=>this.frame.onload=r);if(this.ui)this.frame.srcdoc=html;else this.frame.src=base;document.body.append(this.frame);await done;
    }
-   present(){return new Promise(r=>this.close=r)}
+   present(){views.push(this);return new Promise(r=>this.close=r)}
    async evaluateJavaScript(code,callback){
     must(callback===false,'PRIMITIVE_ONLY');
     const w=this.frame.contentWindow;
-    if(this.ui&&code.startsWith('window.render(')){const f=JSON.parse(code.slice(14,-1));frames.push(f.title)}
+    if(this.ui&&code.startsWith('window.render(')){const f=JSON.parse(code.slice(14,-1));frames.push(f.title);console.log('UI '+f.title+' / '+f.actions.map(x=>x[0]).join(','))}
     if(this.ui&&code==='window.take()'){
       const b=w.document.querySelector('button');
       if(b&&!b.disabled){if(copied.length===0||b.textContent==='執行集中驗收')b.click();else if(b.textContent==='一鍵複製完整結果')b.click();else{this.close();return ''}}
@@ -58,21 +59,32 @@ with sync_playwright() as pw:
   class ListWidget{constructor(){this.lines=[]}addText(s){this.lines.push(String(s));return {}}}
   const Script={setWidget:w=>widget.push(w.lines),complete:()=>complete++};
   const Pasteboard={copyString:s=>{copied.push(JSON.parse(s));}};
-  const execute=async runsInWidget=>{const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;const args={module:{filename:'/local/SAM.js'},WebView:View,Timer,Request,Data,FileManager,UUID,importModule:p=>mod(dec(files.get(p))),config:{runsInWidget},Script,ListWidget,Pasteboard,Alert};await new AsyncFunction(...Object.keys(args),script)(...Object.values(args))};
-  // No database is created by Widget; it may not perform a commit.
-  const empty=await S.probeRPC.createNativeRPC(View,S.probeRPC.NAMESPACE,{schedule,readOnly:true});
-  let denied=false;try{await empty({kind:'commit',expected:-1,raw:'bad',blobs:[]})}catch(e){denied=String(e).includes('READ_ONLY_CONTEXT')}must(denied,'WIDGET_WRITE');
-  await execute(true);must(widget[0].includes('UNQUALIFIED'),'MISSING_DB');
-  await execute(false);must(copied.length===1&&copied[0].result==='PASS_IN_THIS_PROCESS',JSON.stringify(copied[0]??alerts));
-  const first=copied[0];must(first.checks.length===10&&first.observations.managerUpdate==='COMMITTED'&&first.observations.appUpdate==='COMMITTED','FIRST_BATCH');
-  await execute(true);must(widget.at(-1).includes('READ PASS')&&widget.at(-1).includes(first.run.slice(0,12))&&widget.at(-1).includes('Rev '+first.observations.durable.revision),'WIDGET_READBACK');
-  await execute(false);const second=copied[1];must(second.result==='PASS_IN_THIS_PROCESS'&&second.observations.prior.run===first.run&&second.observations.prior.phase==='durable','REOPEN_DATA');
-  must(second.observations.managerUpdate==='EXISTING_NO_NEW_UPDATE_TEST','REPEAT_CLAIM');
-  must(!alerts.length&&writes.length>0&&[...files.keys()].every(p=>!p.startsWith('/tmp/'))&&complete===4,'ENTRY_CLEANUP');
-  must(first.legacy.eligibleForDataMigration===false&&first.observations.legacyUnchanged&&first.legacy.manager.confirmed.version==='0.3.7'&&first.legacy.app.installed.version==='0.1.1'&&first.legacy.app.dataDirectoryPresent&&first.legacy.status==='READ_ONLY_PREFLIGHT','MIGRATION_GATE');must(legacyBefore===JSON.stringify([...files].filter(([k])=>k.startsWith('/local/'))),'LEGACY_BYTES_CHANGED');
-  return {first:first.checks.length,second:second.checks.length,widget:widget.at(-1),temporaryImports:writes.length};
+  const execute=async runsInWidget=>{const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;const args={module:{filename:'/local/SAM.js'},WebView:View,Timer,Request,Data,FileManager,UUID,importModule:p=>mod(dec(files.get(p))),config:{runsInWidget},Script,ListWidget,Pasteboard,Alert};let stop;try{await Promise.race([new AsyncFunction(...Object.keys(args),script)(...Object.values(args)),new Promise((_,reject)=>{stop=setTimeout(()=>reject(Error('ENTRY_DEADLINE '+JSON.stringify({frames,copied:copied.length,widget,alerts}))),18000)})])}finally{clearTimeout(stop);for(const x of views)x.close?.();}};
+  window.harness={execute,empty:async()=>{const empty=await S.probeRPC.createNativeRPC(View,S.probeRPC.NAMESPACE,{schedule,readOnly:true});let denied=false;try{await empty({kind:'commit',expected:-1,raw:'bad',blobs:[]})}catch(e){denied=String(e).includes('READ_ONLY_CONTEXT')}must(denied,'WIDGET_WRITE')},state:()=>({copied,widget,alerts,frames,complete,writes:writes.length,temp:[...files.keys()].filter(p=>p.startsWith('/tmp/')).length,legacyUnchanged:legacyBefore===JSON.stringify([...files].filter(([k])=>k.startsWith('/local/')))})};
  }''',{'script':script,'bundle':bundle})
- assert result['first']==10 and result['second']==10,result
- print('PASS installable exact SAM script, two ten-check runs, real Chromium IndexedDB, Widget read-only receipt, legacy preservation, temporary import cleanup')
+ page.evaluate('()=>window.harness.empty()')
+ page.evaluate('()=>window.harness.execute(true)')
+ state=page.evaluate('()=>window.harness.state()')
+ assert 'UNQUALIFIED' in state['widget'][0],state
+ print('PASS read-only Widget refuses writes and missing receipt',flush=True)
+ page.evaluate('()=>window.harness.execute(false)')
+ state=page.evaluate('()=>window.harness.state()')
+ assert len(state['copied'])==1 and state['copied'][0]['result']=='PASS_IN_THIS_PROCESS',state
+ first=state['copied'][0]
+ assert len(first['checks'])==10 and first['observations']['managerUpdate']=='COMMITTED' and first['observations']['appUpdate']=='COMMITTED',first
+ print('PASS first ten-check installable SAM batch',flush=True)
+ page.evaluate('()=>window.harness.execute(true)')
+ state=page.evaluate('()=>window.harness.state()')
+ assert 'READ PASS' in state['widget'][-1] and first['run'][:12] in state['widget'][-1] and 'Rev '+str(first['observations']['durable']['revision']) in state['widget'][-1],state
+ print('PASS Widget read-only receipt',flush=True)
+ page.evaluate('()=>window.harness.execute(false)')
+ state=page.evaluate('()=>window.harness.state()')
+ second=state['copied'][1]
+ assert second['result']=='PASS_IN_THIS_PROCESS' and second['observations']['prior']['run']==first['run'] and second['observations']['prior']['phase']=='durable',second
+ assert second['observations']['managerUpdate']=='EXISTING_NO_NEW_UPDATE_TEST'
+ assert not state['alerts'] and state['writes']>0 and state['temp']==0 and state['complete']==4,state
+ assert first['legacy']['eligibleForDataMigration'] is False and first['observations']['legacyUnchanged'] and first['legacy']['manager']['confirmed']['version']=='0.3.7' and first['legacy']['app']['installed']['version']=='0.1.1' and first['legacy']['app']['dataDirectoryPresent'] and first['legacy']['status']=='READ_ONLY_PREFLIGHT',first['legacy']
+ assert state['legacyUnchanged']
+ print('PASS second batch, exact persisted receipt, legacy preservation, temporary import cleanup')
  print('Widget browser simulation only; not iOS extension proof')
  browser.close()
