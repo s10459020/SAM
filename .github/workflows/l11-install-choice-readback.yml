@@ -15,10 +15,10 @@ jobs:
           set -euo pipefail
           for n in $(seq 1 12); do
             curl -fsSL --max-time 10 https://s10459020.github.io/SAM/ -o index.html || true
-            if test -f index.html && test "$(git hash-object index.html)" = '1bcb4b0a1129d7d8585cd61641d58320882b831a'; then break; fi
+            if test -f index.html && test "$(git hash-object index.html)" = '0f05ced62c9f841f82824a3612eb32290ab9da40'; then break; fi
             sleep 5
           done
-          test "$(git hash-object index.html)" = '1bcb4b0a1129d7d8585cd61641d58320882b831a'
+          test "$(git hash-object index.html)" = '0f05ced62c9f841f82824a3612eb32290ab9da40'
           curl -fsSL --max-time 15 https://s10459020.github.io/SAM/test/SAM.js -o SAM.js
           echo 'd4557fca20618eccc277a0d7ff95ae86119fe3343d5186846db7d328c663dc3f  SAM.js' | sha256sum -c
           python - <<'PY'
