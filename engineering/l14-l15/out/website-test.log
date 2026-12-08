@@ -1,0 +1,17 @@
+PASS registry projects exact R4 managed catalog for both channels
+PASS registry rejects collision and foreign owner
+PASS no matching releases distinguish known absence
+PASS repository mismatch isolated by actual identity
+PASS semantic versions and channels resolved independently; draft ignored
+PASS scriptable manifest and component manifest both accepted
+PASS wrong prerelease flag cannot leak into either channel
+PASS highest corrupt asset fails closed rather than fallback
+PASS fixed tag rejects annotated or shifted commit
+PASS duplicate asset and version refused
+PASS wrong download URL refused
+PASS manifest bytes match but contract drift refused
+PASS published identity drift and disappearance rejected
+PASS incomplete pagination unknown not absence
+PASS live transport failure gives unverified, no fabricated links
+PASS deterministic HTML and verified payload, candidate preview clearly labeled
+16/16 PASS; deterministic fixture sources, not live release publication
