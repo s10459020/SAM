@@ -1,0 +1,35 @@
+name: L11 public installation readback
+on:
+  push:
+    branches: [feature/l11-acceptance-public-readback]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l11-acceptance-public-readback'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Anonymous Pages exact-byte verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir public
+          for i in {1..12}; do
+            if curl -fsSL --max-time 8 -H 'Cache-Control: no-cache' https://s10459020.github.io/SAM/ -o public/index.html && printf '%s  %s\n' 10a921b13adc5616f7c91ed9baa8692718b660fe7fbed5913ecf3a4c1daafed9 public/index.html | sha256sum -c; then break; fi
+            sleep 5
+          done
+          curl -fsSL --max-time 20 https://s10459020.github.io/SAM/SAM.js -o public/SAM.js
+          curl -fsSL --max-time 20 https://s10459020.github.io/SAM/loader-manifest.json -o public/loader-manifest.json
+          curl -fsSL --max-time 20 https://s10459020.github.io/SAM/test/SAM.js -o public/acceptance.js
+          curl -fsSL --max-time 20 https://s10459020.github.io/SAM/test/manifest.json -o public/acceptance.json
+          printf '%s  %s\n' 10a921b13adc5616f7c91ed9baa8692718b660fe7fbed5913ecf3a4c1daafed9 public/index.html aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c public/SAM.js 393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa public/loader-manifest.json e37a51a20831b3492095744a01428b63d5f53b8384a7ef6ec228785d25c39dbe public/acceptance.js 7cd5eedd3a724ca25beeea61973b4c4c90571c695c1dbe4cbe42b4afc78bc444 public/acceptance.json | sha256sum -c
+          python - <<'PY'
+          from pathlib import Path
+          import base64
+          s=Path('public/index.html').read_text()
+          assert base64.b64decode(s.split('encoded="')[-1].split('"')[0])==Path('public/acceptance.js').read_bytes()
+          assert base64.b64decode(s.split('},encoded="')[1].split('"')[0])==Path('public/SAM.js').read_bytes()
+          print('PASS both public embedded installers match downloadable bytes')
+          PY
+          echo 'PUBLIC PAGES 5/5 PASS'
