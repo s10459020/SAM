@@ -1,0 +1,47 @@
+name: R4 isolated acceptance transport verification
+on:
+  push:
+    branches: [experiment/r4-acceptance-transport, develop]
+    paths: ['engineering/r4-acceptance/**', '.github/workflows/r4-acceptance-transport.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Rebuild exact reviewed carrier and additive page
+        run: |
+          set -euo pipefail
+          git show e8134cadb5704cf49f8480bfaa7acdbc6dd44fd7:test/module.js > engineering/r4-acceptance/v9-module.js
+          git show e8134cadb5704cf49f8480bfaa7acdbc6dd44fd7:index.html > /tmp/index-v9.html
+          cp src/l11-product-test/{sha256.js,fixed-loader-v2.js} engineering/r4-acceptance/
+          cd engineering/r4-acceptance
+          python build-carrier.py
+          echo '9c7bc80cd4440aa73c116d400a9927bebb02c0836e41cb23ef49dc8359e214d5  carrier-module.js' | sha256sum -c
+          node carrier.test.cjs
+          python patch-index.py /tmp/index-v9.html index.html
+          python - <<'PY'
+          import json,hashlib,os
+          from pathlib import Path
+          b=Path('carrier-module.js').read_bytes()
+          m={'schema':'sam-test-module/v1','scope':'synthetic-test-only','abi':'sam-test-loader/v1','version':10,'sourceCommit':os.environ['GITHUB_SHA'],'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest()}
+          Path('module-manifest.json').write_text(json.dumps(m,indent=2)+'\n')
+          PY
+          sha256sum carrier-module.js module-manifest.json index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r4-acceptance-transport-only
+          path: |
+            engineering/r4-acceptance/carrier-module.js
+            engineering/r4-acceptance/module-manifest.json
+            engineering/r4-acceptance/index.html
+          if-no-files-found: error
