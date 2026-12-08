@@ -1,0 +1,52 @@
+name: MoneyWidget v7 synthetic financial operations
+on:
+  push:
+    branches: [feature/l11-finance-v7]
+    paths: ['src/l11-product-test/**', '.github/workflows/l11-finance-v7.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l11-finance-v7'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Reconstruct exact v6 baseline
+        run: |
+          set -euo pipefail
+          mkdir /tmp/v6
+          git archive f50ed54051139dc2f37efa09b5b1daf9ca094431 src/l11-product-test | tar -xf - -C /tmp/v6
+          cd /tmp/v6/src/l11-product-test
+          python build-clean-v6.py f50ed54051139dc2f37efa09b5b1daf9ca094431
+          echo 'd4557fca20618eccc277a0d7ff95ae86119fe3343d5186846db7d328c663dc3f  built/fixed-SAM.js' | sha256sum -c
+          echo '35413386365ffecce9793d010c330186e84ef15dc002077645113c735c0f5095  built/module.js' | sha256sum -c
+      - name: Verify reproducible updated app and v6 upgrade
+        working-directory: src/l11-product-test
+        run: |
+          set -euo pipefail
+          python build-finance-v7.py "$GITHUB_SHA"
+          sha256sum built/*.js built/*.json >/tmp/v7.sha
+          python build-finance-v7.py "$GITHUB_SHA"
+          sha256sum -c /tmp/v7.sha
+          cmp built/MoneyWidget.js /tmp/v6/src/l11-product-test/built/MoneyWidget.js
+          cmp built/manager.js /tmp/v6/src/l11-product-test/built/manager.js
+          node finance-v7.test.js /tmp/v6/src/l11-product-test
+          node finance-upgrade.test.js /tmp/v6/src/l11-product-test
+          node independent-entry.test.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l11-finance-v7
+          path: |
+            src/l11-product-test/built/module.js
+            src/l11-product-test/built/module-manifest.json
+          if-no-files-found: error
