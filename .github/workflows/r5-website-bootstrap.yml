@@ -30,3 +30,10 @@ jobs:
         run: |
           node src/website.cjs /tmp/sam-site-ci out/site/release-index.json
           node -e 'const fs=require("fs"),assert=require("node:assert/strict"),reg=require("./src/components.json"),idx=require("/tmp/sam-site-ci/release-index.json"),cat=require("/tmp/sam-site-ci/catalog.json");assert.equal(idx.entries.length,reg.components.length*2);assert.deepEqual(cat,require("./src/release-index.cjs").project(reg));assert(idx.entries.every(e=>["verified","not-published","unverified","not-supported"].includes(e.status)));const unknown=idx.entries.filter(e=>e.status==="unverified");if(unknown.length){console.log("Source verification incomplete: "+unknown.length);process.exitCode=1}'
+      - name: Preserve generated candidate website overlay
+        uses: actions/upload-artifact@v4
+        with:
+          name: sam-website-candidate-overlay
+          path: /tmp/sam-site-ci/
+          if-no-files-found: error
+          retention-days: 7
