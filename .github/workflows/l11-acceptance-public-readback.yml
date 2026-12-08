@@ -16,14 +16,14 @@ jobs:
           set -euo pipefail
           mkdir public
           for i in {1..12}; do
-            if curl -fsSL --max-time 8 -H 'Cache-Control: no-cache' https://s10459020.github.io/SAM/ -o public/index.html && printf '%s  %s\n' 4dbc85bd5fad262b28853807906b57db1ae13c9a2ae7b1e13f89511be014d1de public/index.html | sha256sum -c; then break; fi
+            if curl -fsSL --max-time 8 -H 'Cache-Control: no-cache' https://s10459020.github.io/SAM/ -o public/index.html && printf '%s  %s\n' a0d233e6f9374ef63ff732d109c64263fdd80a6c209b50cfe1a49dda299e8393 public/index.html | sha256sum -c; then break; fi
             sleep 5
           done
           curl -fsSL --max-time 20 https://s10459020.github.io/SAM/SAM.js -o public/SAM.js
           curl -fsSL --max-time 20 https://s10459020.github.io/SAM/loader-manifest.json -o public/loader-manifest.json
           curl -fsSL --max-time 20 https://s10459020.github.io/SAM/test/SAM.js -o public/acceptance.js
           curl -fsSL --max-time 20 https://s10459020.github.io/SAM/test/manifest.json -o public/acceptance.json
-          printf '%s  %s\n' 4dbc85bd5fad262b28853807906b57db1ae13c9a2ae7b1e13f89511be014d1de public/index.html aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c public/SAM.js 393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa public/loader-manifest.json d5a24b3b04bafc1deaa65c9491faf6744f9c058f7d79f04b03cc5d2597f09ff5 public/acceptance.js 7abfd952ec48c7c09649e178f7efe8099b8a8fe3832993bb1cf63240fa086689 public/acceptance.json | sha256sum -c
+          printf '%s  %s\n' a0d233e6f9374ef63ff732d109c64263fdd80a6c209b50cfe1a49dda299e8393 public/index.html aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c public/SAM.js 393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa public/loader-manifest.json 017e41a3440c2c9a8043529f97d623bdb761da287ddfc268931c64ec7c736f07 public/acceptance.js 4e56c0f2753e4f800774f41f232346456db68a0c670b132de462033b112307a7 public/acceptance.json | sha256sum -c
           python - <<'PY'
           from pathlib import Path
           import base64
