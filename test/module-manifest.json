@@ -2,8 +2,8 @@
   "schema": "sam-test-module/v1",
   "scope": "synthetic-test-only",
   "abi": "sam-test-loader/v1",
-  "version": 4,
-  "sourceCommit": "7bbd3c942470679f0aeeb34ec9bbba4953d9e4a4",
-  "bytes": 147799,
-  "sha256": "7d106002d0047e5673a081d8683af7f42b27c600b4fed04639fb8db0bc95ed45"
+  "version": 5,
+  "sourceCommit": "591289a2bb186dc2ea4034df9c417f692fe51393",
+  "bytes": 152571,
+  "sha256": "19d1bfd5433855dfe941dedb3dc2de02e12d5bbba04ea6cf6afdfb9b8c1063ee"
 }
