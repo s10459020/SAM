@@ -1,0 +1,61 @@
+name: SAM R5 integrated Test staging
+on:
+  push:
+    branches: [feature/r5-test-delivery]
+permissions:
+  contents: read
+jobs:
+  stage:
+    if: github.repository == 's10459020/SAM'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify complete fixed Core candidate
+        working-directory: engineering/r5-core
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash verify-candidate.sh "$GITHUB_SHA"
+      - name: Verify Bootstrap and Website with R5 sidecar cleanup
+        working-directory: engineering/l14-l15
+        run: |
+          set -euo pipefail
+          cp src/bootstrap-core.cjs /tmp/r5-bootstrap-core.ref
+          python3 src/build-bootstrap.py
+          cmp src/bootstrap-core.cjs /tmp/r5-bootstrap-core.ref
+          echo '2d1a001116c0f9f1a7bb49971e6ee901ca55f17a438539b063fbd20d790a7409  out/SAM-Bootstrap.js' | sha256sum -c -
+          node tests/bootstrap.test.cjs | tee /tmp/bootstrap.log
+          grep -F '13/13 PASS' /tmp/bootstrap.log
+          node tests/website.test.cjs | tee /tmp/website.log
+          grep -F '16/16 PASS' /tmp/website.log
+      - name: Stage independent candidates with fixed identities (NOT publication)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/sam-r5-delivery
+          cp engineering/r5-core/built/Installer.js engineering/r5-core/built/SAM.js engineering/l14-l15/out/SAM-Bootstrap.js /tmp/sam-r5-delivery/
+          git archive --format=zip --output=/tmp/sam-r5-delivery/SAM-Website.zip 3fa8e40197f98b316130111bd739954eda46689d
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib,json,os,zipfile
+          d=Path('/tmp/sam-r5-delivery')
+          with zipfile.ZipFile(d/'SAM-Website.zip') as z:
+              assert z.testzip() is None
+              for n in ['index.html','components.json','catalog.json','release-index.json','legacy.html','maintenance/SAM-Reset.js','maintenance/reset.html','test/module.js','test/module-manifest.json']:
+                  assert n in z.namelist(),n
+              assert b'legacy.html#r4-acceptance' in z.read('index.html')
+              assert b'id="r4-acceptance"' in z.read('legacy.html')
+              assert hashlib.sha256(z.read('test/module.js')).hexdigest()=='460ccea2854c427e36491e6da8269b0e262668190cb8890a1d14f26aafa3908e'
+          data={'schema':'sam-test-engineering-staging/v1','status':'unpublished-candidate','sourceCommit':os.environ['GITHUB_SHA'],'websiteTreeCommit':'3fa8e40197f98b316130111bd739954eda46689d','coreBuildIdentity':'0.0.0 fixture only','bootstrapCandidate':'1.0.1','moneywidget':'independent R4 artifact verified locally; not part of this SAM repo build','artifacts':[]}
+          for p in sorted(d.iterdir()):
+              b=p.read_bytes();data['artifacts'].append({'file':p.name,'bytes':len(b),'sha256':hashlib.sha256(b).hexdigest()})
+          (d/'candidate-manifest.json').write_text(json.dumps(data,indent=2)+'\n')
+          print(json.dumps(data,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SAM-R5-Test-engineering-staging
+          path: /tmp/sam-r5-delivery/
+          if-no-files-found: error
+          retention-days: 14
