@@ -16,20 +16,21 @@ jobs:
           set -euo pipefail
           mkdir public
           for i in {1..12}; do
-            if curl -fsSL --max-time 8 -H 'Cache-Control: no-cache' https://s10459020.github.io/SAM/ -o public/index.html && printf '%s  %s\n' 4dd9375e021821616538d78f51d8d12d7232642baee231a924625d9f5d348836 public/index.html | sha256sum -c; then break; fi
+            if curl -fsSL --max-time 8 -H 'Cache-Control: no-cache' https://s10459020.github.io/SAM/ -o public/index.html && printf '%s  %s\n' 1e0008fe8dafe3a522d94160452e406b07fe706751f8125c5e24a2dfefa17d8c public/index.html | sha256sum -c; then break; fi
             sleep 5
           done
           curl -fsSL --max-time 20 https://s10459020.github.io/SAM/SAM.js -o public/SAM.js
           curl -fsSL --max-time 20 https://s10459020.github.io/SAM/loader-manifest.json -o public/loader-manifest.json
           curl -fsSL --max-time 20 https://s10459020.github.io/SAM/test/SAM.js -o public/acceptance.js
           curl -fsSL --max-time 20 https://s10459020.github.io/SAM/test/manifest.json -o public/acceptance.json
-          printf '%s  %s\n' 4dd9375e021821616538d78f51d8d12d7232642baee231a924625d9f5d348836 public/index.html aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c public/SAM.js 393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa public/loader-manifest.json 340972aa94975aa4b609135182bb3a321efb4ca7f5b050537e60ef9b3b58fc81 public/acceptance.js 9abc4f6a00c25dbe5e2c315d6cec0a6324e540a40d8b137b00310b7790134fa0 public/acceptance.json | sha256sum -c
+          printf '%s  %s\n' 1e0008fe8dafe3a522d94160452e406b07fe706751f8125c5e24a2dfefa17d8c public/index.html aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c public/SAM.js 393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa public/loader-manifest.json a1dcd8b5683cbf646441ea1f1a0245c38aaa9eaf93a708eb1cca1a0ab8d42952 public/acceptance.js 60c22f26c13416cc8050db836c29e62a8eb171f5b6e94b835c7a2005e98ead72 public/acceptance.json | sha256sum -c
           python - <<'PY'
           from pathlib import Path
           import base64
           s=Path('public/index.html').read_text()
           assert base64.b64decode(s.split('encoded="')[-1].split('"')[0])==Path('public/acceptance.js').read_bytes()
           assert base64.b64decode(s.split('},encoded="')[1].split('"')[0])==Path('public/SAM.js').read_bytes()
-          print('PASS both public embedded installers match downloadable bytes')
+          assert 'https://open.scriptable.app/open/SAM' in s and 'https://open.scriptable.app/run/SAM' in s
+          print('PASS both public embedded installers match downloadable bytes; direct links present')
           PY
           echo 'PUBLIC PAGES 5/5 PASS'
