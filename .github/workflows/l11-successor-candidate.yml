@@ -1,13 +1,13 @@
 name: L11 successor isolated candidate validation
 on:
   push:
-    branches: [experiment/l11-native-race-r7]
+    branches: [experiment/l11-fixed-test-loader]
     paths: ['src/l11-successor/**', '.github/workflows/l11-successor-candidate.yml']
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/experiment/l11-native-race-r7'
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/experiment/l11-fixed-test-loader'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -28,7 +28,28 @@ jobs:
           sha256sum built/*.js built/*.json | tee /tmp/l11-build.sha
           python build-native.py "$GITHUB_SHA"
           sha256sum -c /tmp/l11-build.sha
-          for t in native-race test-update-assist shared-file-probe shared-session shared-entry shared-dispatch async-platform async-manager native-adapters lifecycle-integrated native-integration; do node "$t.test.js"; done
+          for t in fixed-test-loader native-race test-update-assist shared-file-probe shared-session shared-entry shared-dispatch async-platform async-manager native-adapters lifecycle-integrated native-integration; do node "$t.test.js"; done
+      - name: Fixed loader build and exact module launch
+        working-directory: src/l11-successor
+        run: |
+          set -euo pipefail
+          python build-fixed-test.py "$GITHUB_SHA"
+          sha256sum built/fixed-SAM* built/module* > /tmp/fixed.sha
+          python build-fixed-test.py "$GITHUB_SHA"
+          sha256sum -c /tmp/fixed.sha
+          node --input-type=commonjs <<'JS'
+          const {compileModule,makeLoader}=require('./fixed-test-loader');
+          const fs=require('fs'),assert=require('node:assert/strict'),crypto=require('crypto');
+          const m=JSON.parse(fs.readFileSync('built/module-manifest.json')),code=fs.readFileSync('built/module.js','utf8');
+          const hash=b=>crypto.createHash('sha256').update(Buffer.from(b)).digest('hex');
+          assert.equal(hash(Buffer.from(code)),m.sha256);assert.equal(Buffer.byteLength(code),m.bytes);assert.equal(typeof compileModule(code),'function');
+          assert.ok(!code.includes('update:require("./test-update-assist").assist'));
+          let completed=0,alerts=0;
+          class Alert{addAction(){} addCancelAction(){} async presentAlert(){alerts++;return alerts===1?0:-1}}
+          const fm={libraryDirectory:()=>'/lib',documentsDirectory:()=>'/docs',joinPath:(a,b)=>a+'/'+b,fileExists:p=>p==='/docs/SAM.js'};
+          const env={module:{filename:'/docs/SAM.js'},FileManager:{local:()=>fm,iCloud:()=>({...fm,documentsDirectory:()=>'/icloud'})},Data:{fromString:s=>({getBytes:()=>Buffer.from(s)})},UUID:{string:()=>'a'.repeat(32)},config:{runsInApp:true,runsInWidget:false},args:{queryParameters:{}},Alert,Script:{complete(){completed++}}};
+          (async()=>{await compileModule(fs.readFileSync('built/fixed-SAM.js','utf8'))(env);assert.equal(alerts,2);assert.equal(completed,1);console.log('PASS actual fixed loader -> bundled R7 dispatch, one completion')})().catch(e=>{console.error(e);process.exitCode=1})
+          JS
       - name: Real browser storage integration
         working-directory: src/l11-successor
         run: |
@@ -42,4 +63,13 @@ jobs:
           path: |
             src/l11-successor/built/SAM-acceptance.js
             src/l11-successor/built/SAM-acceptance.manifest.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l11-fixed-test
+          path: |
+            src/l11-successor/built/fixed-SAM.js
+            src/l11-successor/built/fixed-SAM.manifest.json
+            src/l11-successor/built/module.js
+            src/l11-successor/built/module-manifest.json
           if-no-files-found: error
