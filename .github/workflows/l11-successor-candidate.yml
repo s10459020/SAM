@@ -28,7 +28,7 @@ jobs:
           sha256sum built/*.js built/*.json | tee /tmp/l11-build.sha
           python build-native.py "$GITHUB_SHA"
           sha256sum -c /tmp/l11-build.sha
-          for t in shared-file-probe shared-session shared-entry shared-dispatch async-platform async-manager native-adapters lifecycle-integrated native-integration; do node "$t.test.js"; done
+          for t in test-update-assist shared-file-probe shared-session shared-entry shared-dispatch async-platform async-manager native-adapters lifecycle-integrated native-integration; do node "$t.test.js"; done
       - name: Real browser storage integration
         working-directory: src/l11-successor
         run: |
