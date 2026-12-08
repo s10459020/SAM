@@ -59,7 +59,7 @@ jobs:
           assert sha(m)=='aa89e2d46c4589343a36e2b2652e6b2425dd1f3514987506db194ffebcc18c83'
           assert json.loads(m)=={'schema':'sam-test-module/v1','scope':'synthetic-test-only','abi':'sam-test-loader/v1','version':10,'sourceCommit':os.environ['SOURCE'],'bytes':len(b),'sha256':sha(b)}
           assert sha(p)=='3d30718a85ca03a5f0ee0dfed3bf8be5e1ae37de885685f2e1839da878550c89'
-          i=p.index(b'<section id="r4-acceptance"');j=p.index(b'</section>',i)+len(b'</section>')
+          i=p.index(b'<section id="r4-acceptance"');j=p.index(b'</section>\n',i)+len(b'</section>\n')
           assert p[:i]+p[j:]==idx and b'https://open.scriptable.app/run/SAM?action=update&amp;r4=install' in p[i:j]
           Path('index.html').write_bytes(p);Path('test/module.js').write_bytes(b);Path('test/module-manifest.json').write_bytes(m)
           PY
