@@ -1,0 +1,14 @@
+'use strict';
+// Same installed SAM entry; original acceptance remains available.
+// No native writes except the explicitly selected isolated probe.
+async function dispatch(env,{legacy,probe,hash}){
+ const {entry,FileManager,config,args,Alert}=env;
+ const roots=[FileManager.local(),FileManager.iCloud()].filter(f=>f.joinPath(f.documentsDirectory(),'SAM.js')===entry);
+ if(roots.length!==1||!roots[0].fileExists(entry))throw Error('SAME_SAM_ENTRY_REQUIRED');
+ if(config.runsInWidget){if(args?.widgetParameter)return probe({...env,hash});return legacy(env)}
+ // Legacy automated harnesses have no Scriptable args. Native always supplies args.
+ if(args==null)return legacy(env);
+ const a=new Alert();a.title='SAM 集中驗收';a.message='選擇隔離測試；不修改正式財務資料。';a.addAction('共用儲存探驗');a.addAction('原平台集中驗收');a.addCancelAction('離開');const choice=await a.presentAlert();
+ if(choice===0)return probe({...env,hash});if(choice===1)return legacy(env);
+}
+module.exports={dispatch};

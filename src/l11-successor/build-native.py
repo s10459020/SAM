@@ -24,8 +24,8 @@ for i,v in enumerate(('1.0.0','2.0.0'),1):
     identity={'component':'app','packageId':'moneywidget','channel':'test','abi':'sam-app/v2-candidate','version':v,'buildCommit':commit}
     source='module.exports={describe:()=>('+json.dumps(identity)+'),run:async({data,fixtureOnly,run,phase})=>{if(fixtureOnly!==true)throw Error("FIXTURE_ONLY");const b=await data.read();return data.commit(b,{run,phase,counter:(b.data?.counter||0)+1},run+":"+phase)}};\n'
     pkgs['app'+str(i)]=package('app',v,source)
-names=['core','platform','async-platform','bootstrap-async','app-entry-async','source-v3','idb-transaction','native-rpc','sha256','native-adapters','native-ui','legacy-inventory','acceptance-batch','acceptance-entry']
-launch='return require("./acceptance-entry").main({entry:outer.filename,packages:'+json.dumps(pkgs,separators=(',',':'))+',WebView,Timer,Request,Data,FileManager,UUID,importModule,config,Script,ListWidget,Pasteboard,Alert});'
+names=['core','platform','async-platform','bootstrap-async','app-entry-async','source-v3','idb-transaction','native-rpc','sha256','native-adapters','native-ui','legacy-inventory','acceptance-batch','acceptance-entry','shared-file-probe','shared-session','shared-entry','shared-dispatch']
+launch='return require("./shared-dispatch").dispatch({entry:outer.filename,packages:'+json.dumps(pkgs,separators=(',',':'))+',WebView,Timer,Request,Data,FileManager,UUID,importModule,config,Script,ListWidget,Pasteboard,Alert,args:typeof args==="undefined"?undefined:args},{legacy:require("./acceptance-entry").main,probe:require("./shared-entry").main,hash:require("./sha256").sha256});'
 script='"use strict";\nawait (async function(outer){'+bundle(names,launch)+'})(module).catch(async e=>{if(config.runsInWidget){const w=new ListWidget();w.addText("SAM UNQUALIFIED");w.addText(String(e.message).slice(0,100));Script.setWidget(w)}else{const a=new Alert();a.title="SAM 驗收停止";a.message=String(e.message);a.addAction("關閉");await a.presentAlert()}}).finally(()=>Script.complete());\n'
 (out/'SAM-acceptance.js').write_text(script)
 (out/'acceptance-packages.json').write_text(json.dumps(pkgs,separators=(',',':')))
