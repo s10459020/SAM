@@ -1,0 +1,32 @@
+name: Website and Bootstrap candidate verification
+on:
+  push:
+    branches: [feature/r5-website-bootstrap]
+    paths:
+      - 'engineering/l14-l15/**'
+      - '.github/workflows/r5-website-bootstrap.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reproduce Bootstrap and validate candidate
+        working-directory: engineering/l14-l15
+        run: |
+          cp out/SAM-Bootstrap.js /tmp/SAM-Bootstrap.reference.js
+          cp src/bootstrap-core.cjs /tmp/bootstrap-core.reference.cjs
+          python3 src/build-bootstrap.py
+          cmp out/SAM-Bootstrap.js /tmp/SAM-Bootstrap.reference.js
+          cmp src/bootstrap-core.cjs /tmp/bootstrap-core.reference.cjs
+          node -e 'const fs=require("fs"),assert=require("node:assert/strict"),crypto=require("node:crypto");const m=require("./out/bootstrap/manifest.json"),b=fs.readFileSync("out/SAM-Bootstrap.js");assert.equal(b.length,m.bytes);assert.equal(crypto.createHash("sha256").update(b).digest("hex"),m.sha256)'
+          node tests/bootstrap.test.cjs
+          node tests/website.test.cjs
+      - name: Build website index from actual public release sources
+        working-directory: engineering/l14-l15
+        run: |
+          node src/website.cjs /tmp/sam-site-ci out/site/release-index.json
+          node -e 'const fs=require("fs"),assert=require("node:assert/strict"),reg=require("./src/components.json"),idx=require("/tmp/sam-site-ci/release-index.json"),cat=require("/tmp/sam-site-ci/catalog.json");assert.equal(idx.entries.length,reg.components.length*2);assert.deepEqual(cat,require("./src/release-index.cjs").project(reg));assert(idx.entries.every(e=>["verified","not-published","unverified","not-supported"].includes(e.status)));const unknown=idx.entries.filter(e=>e.status==="unverified");if(unknown.length){console.log("Source verification incomplete: "+unknown.length);process.exitCode=1}'
