@@ -1,0 +1,44 @@
+name: L11 R7 anonymous public readback
+on:
+  push:
+    branches: [feature/l11-r7-test-publication]
+    paths: ['.github/workflows/l11-r7-readback.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l11-r7-test-publication'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Anonymous exact public bytes
+        run: |
+          set -euo pipefail
+          mkdir -p test
+          for n in $(seq 1 12); do
+            curl --fail --silent --show-error --location --max-time 15 'https://s10459020.github.io/SAM/test/manifest.json' -o test/manifest.json || true
+            if echo 'f5029d86841a118a3c41953fa608a2ea3ff3226971c6fecc268ab01435c70f5b  test/manifest.json' | sha256sum -c; then break; fi
+            sleep 5
+          done
+          for p in index.html SAM.js loader-manifest.json test/SAM.js test/manifest.json; do
+            curl --fail --silent --show-error --location --max-time 15 "https://s10459020.github.io/SAM/$p" -o "$p"
+          done
+          sha256sum -c <<'EOF'
+          aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c  SAM.js
+          393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa  loader-manifest.json
+          ea82fcd4ad9fa5f1ba007b049d3aa019b2543b166d5cb07e95deaeb240b04a6e  index.html
+          4802951f765399b19ca4123bdc36a917ac5eca8bbc4fb9515f6ddfdec2d211bd  test/SAM.js
+          f5029d86841a118a3c41953fa608a2ea3ff3226971c6fecc268ab01435c70f5b  test/manifest.json
+          EOF
+          python - <<'PY'
+          from pathlib import Path
+          import json,hashlib,base64
+          s=Path('index.html').read_text()
+          raw=Path('test/SAM.js').read_bytes()
+          m=json.loads(Path('test/manifest.json').read_bytes())
+          assert m=={'schema':'sam-l11-acceptance/v1','scope':'synthetic-test-only','sourceCommit':'a200fb84cbe6161484a9f7a3192724c0f36be309','bytes':len(raw),'sha256':hashlib.sha256(raw).hexdigest()}
+          assert base64.b64decode(s.split('encoded="')[-1].split('"')[0])==raw
+          assert base64.b64decode(s.split('},encoded="')[1].split('"')[0])==Path('SAM.js').read_bytes()
+          assert 'https://open.scriptable.app/run/SAM?action=update' in s
+          print('PASS public manifest, both embedded payloads, and update link')
+          PY
