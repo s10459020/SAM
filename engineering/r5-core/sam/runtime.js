@@ -1,0 +1,6 @@
+'use strict';
+const {source,nativeTransport}=require('./source'),{deployment,nativeIO}=require('./deploy'),{sha256}=require('./sha256');
+const need=(x,m)=>{if(!x)throw Error(m)},ASYNC=Object.getPrototypeOf(async function(){}).constructor;
+function runtime(e,ch){const {FileManager,Data,module,Request}=e;const roots=[FileManager.local(),FileManager.iCloud()];const matches=roots.filter(f=>f.joinPath(f.documentsDirectory(),'SAM.js')===module.filename&&f.fileExists(module.filename));need(matches.length===1,'SAM_PATH');const fm=matches[0],dir=fm.documentsDirectory(),other=roots.find(f=>f.documentsDirectory()!==dir);need(other,'ROOT_ID');const dep=deployment({io:nativeIO(fm,dir,Data),other:nativeIO(other,other.documentsDirectory(),Data),channel:ch,compile:code=>new ASYNC(code)});const entry=fm.read(module.filename);need(entry,'SAM_READ');const start=sha256(entry.getBytes());const guard=()=>{const now=fm.read(module.filename);need(now&&sha256(now.getBytes())===start,'SAM_ENTRY_CHANGED')};return {dep,remote:source(nativeTransport({Request,Data}),ch),fm,guard};}
+async function alert(e,title,message,confirm=false){const a=new e.Alert();a.title=title;a.message=message;a.addAction(confirm?'確認':'完成');if(confirm)a.addCancelAction('取消');return await a.presentAlert()===0}
+module.exports={runtime,alert};
