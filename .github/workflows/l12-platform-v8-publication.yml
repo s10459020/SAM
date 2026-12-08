@@ -1,0 +1,101 @@
+name: Publish independent SAM platform v8 Test entry
+on:
+  push:
+    branches: [feature/l12-platform-v8-publication]
+    paths: ['.github/workflows/l12-platform-v8-publication.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  prepare:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l12-platform-v8-publication'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: s10459020/SAM
+      SOURCE: 8ab30d29ffac790a7616a3a3c18f6e5792be685b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8c90e4e08278017f9661b90bc74eb1795ae4694d
+          path: pages
+      - name: Verify fixed develop build and artifact
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/git/ref/heads/develop --jq '.object.sha')" = "$SOURCE"
+          test "$(gh api repos/$GH_REPO/actions/runs/48056505933 --jq '.head_sha+" "+.conclusion')" = "$SOURCE success"
+          gh api repos/$GH_REPO/actions/runs/48056505933/artifacts > /tmp/artifacts.json
+          python - <<'PY'
+          import json
+          a=[x for x in json.load(open('/tmp/artifacts.json'))['artifacts'] if x['name']=='sam-independent-platform-v8' and not x['expired']]
+          assert len(a)==1 and a[0]['id']==16165472153 and a[0]['size_in_bytes']==65400 and a[0]['digest']=='sha256:45002e4eb6086d2bdb6743724aad5c43fcbc1b21942ef56ea7ddc40fe67ab583'
+          PY
+          gh api repos/$GH_REPO/actions/artifacts/16165472153/zip > /tmp/v8.zip
+          echo '45002e4eb6086d2bdb6743724aad5c43fcbc1b21942ef56ea7ddc40fe67ab583  /tmp/v8.zip' | sha256sum -c
+      - name: Prepare exact platform-only module and fresh-install seed
+        working-directory: pages
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '8c90e4e08278017f9661b90bc74eb1795ae4694d'
+          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = '8c90e4e08278017f9661b90bc74eb1795ae4694d'
+          test -z "$(git ls-remote origin refs/heads/feature/l12-platform-v8-pages)"
+          sha256sum -c <<'EOF'
+          aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c  SAM.js
+          393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa  loader-manifest.json
+          07032cc681a042c6a672435c869fe904d5534ab7026742d3200ec461701f84ac  index.html
+          d4557fca20618eccc277a0d7ff95ae86119fe3343d5186846db7d328c663dc3f  test/SAM.js
+          7f76af38ae2671b288fa58c4feed0242b8ea893a7caf66c7ba5fe024afc6af4e  test/manifest.json
+          cc2f6969bbf536784a4887ca45ade626a61a529a88a067193b36d061158945b8  test/module.js
+          64a3f7222f0119eaacd29f4fcf54fefc464a7e2c080dd911e83a2257188d9a99  test/module-manifest.json
+          c23de441b53949bbd4f403a5b226475a90cba8d758077a41005b28ceba8b2c7a  maintenance/SAM-Reset.js
+          4808ed93313fecc643f2eb8b5484b5cbdd957d0b46acfb9175edab5372520a3a  maintenance/reset.html
+          6a32d6e6ba8c3ec55ac0db94acb84484d8a6279d34c62f338cff3e40d7deeb92  maintenance/reset-manifest.json
+          EOF
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import json,hashlib,base64,os
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          with ZipFile('/tmp/v8.zip') as z:
+              assert sorted(z.namelist())==['fixed-SAM.js','fixed-SAM.manifest.json','module-manifest.json','module.js'] and z.testzip() is None
+              raw=z.read('fixed-SAM.js');mraw=z.read('fixed-SAM.manifest.json');mod=z.read('module.js');mmraw=z.read('module-manifest.json')
+          m=json.loads(mraw);mm=json.loads(mmraw)
+          assert m=={'schema':'sam-l11-acceptance/v1','scope':'synthetic-test-only','sourceCommit':os.environ['SOURCE'],'bytes':len(raw),'sha256':sha(raw)}
+          assert mm=={'schema':'sam-test-module/v1','scope':'synthetic-test-only','abi':'sam-test-loader/v1','version':8,'sourceCommit':os.environ['SOURCE'],'bytes':len(mod),'sha256':sha(mod)}
+          assert len(raw)==108843 and sha(raw)=='0369cf67f6523b3c530e83af2340df4efd6690d15b0c8d83204e9d503e7d4ec3' and sha(mraw)=='cfe891ebf08470b0a4eb7bde28cafcbe08b2a36aa0a931b3e59120c96c3a7aaf'
+          assert len(mod)==97897 and sha(mod)=='c2bd7614b0960616078c3067f0f9fbf8df9e799f522b2bf9b8f941b9872b2554' and sha(mmraw)=='fbfab38ed74fa11ee2a4c0dcd3da127a37eed69138aa0fff1fbc31251d0f43dd'
+          s=Path('index.html').read_text();old=Path('test/SAM.js').read_bytes();oldm=json.loads(Path('test/manifest.json').read_bytes())
+          a='const expected='+json.dumps(oldm,separators=(',',':'))+',encoded="'+base64.b64encode(old).decode()+'"'
+          assert s.count(a)==1
+          s=s.replace(a,'const expected='+json.dumps(m,separators=(',',':'))+',encoded="'+base64.b64encode(raw).decode()+'"')
+          for a,b in [('SAM Test v6 · 乾淨安裝修正版','SAM Test v8 · 獨立應用發布'),('完整 SAM v6 程式已驗證。','完整 SAM v8 程式已驗證。'),('版本更新不需要重新匯入或貼碼。','既有 v6/v7 固定入口只需一鍵更新到 v8 一次；以後 MoneyWidget 更新直接由管理頁取得獨立 Release，不需更新 SAM。')]:
+              assert s.count(a)==1;s=s.replace(a,b)
+          assert base64.b64decode(s.split('encoded="')[-1].split('"')[0])==raw
+          assert base64.b64decode(s.split('},encoded="')[1].split('"')[0])==Path('SAM.js').read_bytes()
+          assert 'https://open.scriptable.app/run/SAM?action=update' in s and 'https://open.scriptable.app/run/SAM?action=recovery' in s
+          Path('index.html').write_text(s);Path('test/SAM.js').write_bytes(raw);Path('test/manifest.json').write_bytes(mraw);Path('test/module.js').write_bytes(mod);Path('test/module-manifest.json').write_bytes(mmraw)
+          Path('/tmp/install.cjs').write_text(s.rsplit('<script>',1)[1].split('</script>')[0])
+          PY
+          node --check /tmp/install.cjs
+          node <<'JS'
+          const fs=require('fs'),vm=require('vm'),assert=require('assert/strict'),crypto=require('crypto');
+          const src=fs.readFileSync('/tmp/install.cjs','utf8'),raw=fs.readFileSync('test/SAM.js','utf8');
+          async function test(fail){
+            let copied=null;const mk=()=>({disabled:true,addEventListener(n,f){this.click=f}});const fresh=mk(),replace=mk(),download={},status={},area={hidden:true,focus(){},select(){}},window={location:{href:'unchanged'}};
+            const ids={freshcopy:fresh,l11copy:replace,l11download:download,l11status:status,l11code:area};
+            vm.runInNewContext(src,{document:{getElementById:k=>ids[k]},window,atob,TextDecoder,TextEncoder,crypto:crypto.webcrypto,navigator:{clipboard:{writeText:async s=>{if(fail)throw Error('DENIED');copied=s}}}});
+            for(let i=0;i<100&&fresh.disabled;i++)await new Promise(r=>setTimeout(r,10));
+            assert.equal(fresh.disabled,false);assert.equal(replace.disabled,false);assert.equal(download.href,'test/SAM.js');
+            await fresh.click();assert.equal(window.location.href,'unchanged');
+            if(fail){assert.equal(area.hidden,false);assert.equal(area.value,raw);assert.equal(copied,null)}else assert.equal(copied,raw);
+            await replace.click();assert.equal(window.location.href,fail?'unchanged':'scriptable:///open/SAM');
+          }
+          (async()=>{await test(false);await test(true);console.log('PASS fresh import, explicit replacement and denied fallback')})().catch(e=>{console.error(e);process.exitCode=1})
+          JS
+          sha256sum SAM.js loader-manifest.json index.html test/SAM.js test/manifest.json test/module.js test/module-manifest.json maintenance/SAM-Reset.js maintenance/reset.html maintenance/reset-manifest.json
+          git add index.html test/SAM.js test/manifest.json test/module.js test/module-manifest.json
+          test "$(git diff --cached --name-only | sort | tr '\n' ' ')" = 'index.html test/SAM.js test/manifest.json test/module-manifest.json test/module.js '
+          git -c user.name='SAM acceptance build' -c user.email='actions@users.noreply.github.com' commit -m 'Publish independent SAM Test platform v8 and fresh seed'
+          git push origin HEAD:refs/heads/feature/l12-platform-v8-pages
+          echo "PAGES_CANDIDATE=$(git rev-parse HEAD)"
