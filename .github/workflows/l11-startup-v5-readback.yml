@@ -1,0 +1,49 @@
+name: L11 startup v5 anonymous public readback
+on:
+  push:
+    branches: [feature/l11-startup-v5-publication]
+    paths: ['.github/workflows/l11-startup-v5-readback.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l11-startup-v5-publication'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Anonymous exact public bytes
+        run: |
+          set -euo pipefail
+          mkdir -p test
+          for n in $(seq 1 12); do
+            curl --fail --silent --show-error --location --max-time 15 'https://s10459020.github.io/SAM/test/module-manifest.json' -o test/module-manifest.json || true
+            if echo '01d90f250ac4f49559ade931f1f23d3cb97ad8d18d85afb55e24069162563467  test/module-manifest.json' | sha256sum -c; then break; fi
+            sleep 5
+          done
+          for p in index.html SAM.js loader-manifest.json test/SAM.js test/manifest.json test/module.js test/module-manifest.json; do
+            curl --fail --silent --show-error --location --max-time 15 "https://s10459020.github.io/SAM/$p" -o "$p"
+          done
+          sha256sum -c <<'EOF'
+          aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c  SAM.js
+          393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa  loader-manifest.json
+          a047d473b6caf4c82e00210cfb5c5360b675580f80ac3c7b81100b69155541fb  index.html
+          8112dcaa48aa3963b9a8c03b0cc27c9b800e0ca88672890f137927c3a1ebbc74  test/SAM.js
+          61cf4aae2fc2f8b0913daeec1948baf1abbbea6c7a34fbef0e6fc0c7ce19b146  test/manifest.json
+          19d1bfd5433855dfe941dedb3dc2de02e12d5bbba04ea6cf6afdfb9b8c1063ee  test/module.js
+          01d90f250ac4f49559ade931f1f23d3cb97ad8d18d85afb55e24069162563467  test/module-manifest.json
+          EOF
+          python - <<'PY'
+          from pathlib import Path
+          import json,hashlib,base64
+          s=Path('index.html').read_text()
+          raw=Path('test/SAM.js').read_bytes()
+          m=json.loads(Path('test/manifest.json').read_bytes())
+          assert m=={'schema':'sam-l11-acceptance/v1','scope':'synthetic-test-only','sourceCommit':'591289a2bb186dc2ea4034df9c417f692fe51393','bytes':len(raw),'sha256':hashlib.sha256(raw).hexdigest()}
+          assert base64.b64decode(s.split('encoded="')[-1].split('"')[0])==raw
+          assert base64.b64decode(s.split('},encoded="')[1].split('"')[0])==Path('SAM.js').read_bytes()
+          assert 'https://open.scriptable.app/run/SAM?action=update' in s
+          assert 'https://open.scriptable.app/run/SAM?action=recovery' in s
+          mod=Path('test/module.js').read_bytes();mm=json.loads(Path('test/module-manifest.json').read_bytes())
+          assert mm=={'schema':'sam-test-module/v1','scope':'synthetic-test-only','abi':'sam-test-loader/v1','version':5,'sourceCommit':'591289a2bb186dc2ea4034df9c417f692fe51393','bytes':len(mod),'sha256':hashlib.sha256(mod).hexdigest()}
+          print('PASS fixed Loader, independent module, both embedded payloads, and update link')
+          PY
