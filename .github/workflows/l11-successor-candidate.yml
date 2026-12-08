@@ -1,13 +1,13 @@
 name: L11 successor isolated candidate validation
 on:
   push:
-    branches: [experiment/l11-native-race-r6]
+    branches: [experiment/l11-native-race-r7]
     paths: ['src/l11-successor/**', '.github/workflows/l11-successor-candidate.yml']
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/experiment/l11-native-race-r6'
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/experiment/l11-native-race-r7'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
