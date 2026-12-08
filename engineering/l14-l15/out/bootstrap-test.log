@@ -1,0 +1,12 @@
+PASS open only has no FileManager dependency
+PASS reinstall preserves apps, all data and R4 records
+PASS full reset exact known scope only
+PASS unknown and real-looking data never deleted
+PASS cancel menu, preview, wrong phrase and cancel confirmation
+PASS range changes after preview prevent all deletions
+PASS partial failure stops following deletion and no automatic browser
+PASS iCloud unavailable explicit partial, optional open only
+PASS widget invocation refused
+PASS repeat clean operation idempotent
+PASS built script actual standalone app entry
+11/11 PASS; real filesystem with Scriptable API stand-ins, not iPhone
