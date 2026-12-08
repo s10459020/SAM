@@ -1,0 +1,55 @@
+name: L11 clean install v6 and Reset anonymous public readback
+on:
+  push:
+    branches: [feature/l11-clean-install-v6-publication]
+    paths: ['.github/workflows/l11-clean-install-v6-readback.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l11-clean-install-v6-publication'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Anonymous exact public bytes
+        run: |
+          set -euo pipefail
+          mkdir -p test maintenance
+          for n in $(seq 1 12); do
+            curl --fail --silent --show-error --location --max-time 15 'https://s10459020.github.io/SAM/test/module-manifest.json' -o test/module-manifest.json || true
+            if echo '9ab8a23a0e10e61e5830094413d061f05f374b828fd05f30ee912f5c4305834d  test/module-manifest.json' | sha256sum -c; then break; fi
+            sleep 5
+          done
+          for p in index.html SAM.js loader-manifest.json test/SAM.js test/manifest.json test/module.js test/module-manifest.json maintenance/SAM-Reset.js maintenance/reset.html maintenance/reset-manifest.json; do
+            curl --fail --silent --show-error --location --max-time 15 "https://s10459020.github.io/SAM/$p" -o "$p"
+          done
+          sha256sum -c <<'EOF'
+          aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c  SAM.js
+          393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa  loader-manifest.json
+          1f4dea212864085bfb9607ebdd7d53e9d2c01fe20b5c76f767a58e3c0ace8450  index.html
+          d4557fca20618eccc277a0d7ff95ae86119fe3343d5186846db7d328c663dc3f  test/SAM.js
+          7f76af38ae2671b288fa58c4feed0242b8ea893a7caf66c7ba5fe024afc6af4e  test/manifest.json
+          35413386365ffecce9793d010c330186e84ef15dc002077645113c735c0f5095  test/module.js
+          9ab8a23a0e10e61e5830094413d061f05f374b828fd05f30ee912f5c4305834d  test/module-manifest.json
+          c23de441b53949bbd4f403a5b226475a90cba8d758077a41005b28ceba8b2c7a  maintenance/SAM-Reset.js
+          4808ed93313fecc643f2eb8b5484b5cbdd957d0b46acfb9175edab5372520a3a  maintenance/reset.html
+          6a32d6e6ba8c3ec55ac0db94acb84484d8a6279d34c62f338cff3e40d7deeb92  maintenance/reset-manifest.json
+          EOF
+          python - <<'PY'
+          from pathlib import Path
+          import json,hashlib,base64
+          s=Path('index.html').read_text()
+          raw=Path('test/SAM.js').read_bytes()
+          m=json.loads(Path('test/manifest.json').read_bytes())
+          assert m=={'schema':'sam-l11-acceptance/v1','scope':'synthetic-test-only','sourceCommit':'f50ed54051139dc2f37efa09b5b1daf9ca094431','bytes':len(raw),'sha256':hashlib.sha256(raw).hexdigest()}
+          assert base64.b64decode(s.split('encoded="')[-1].split('"')[0])==raw
+          assert base64.b64decode(s.split('},encoded="')[1].split('"')[0])==Path('SAM.js').read_bytes()
+          assert 'https://open.scriptable.app/run/SAM?action=update' in s
+          assert 'https://open.scriptable.app/run/SAM?action=recovery' in s
+          mod=Path('test/module.js').read_bytes();mm=json.loads(Path('test/module-manifest.json').read_bytes())
+          assert mm=={'schema':'sam-test-module/v1','scope':'synthetic-test-only','abi':'sam-test-loader/v1','version':6,'sourceCommit':'f50ed54051139dc2f37efa09b5b1daf9ca094431','bytes':len(mod),'sha256':hashlib.sha256(mod).hexdigest()}
+          rb=Path('maintenance/SAM-Reset.js').read_bytes();rm=json.loads(Path('maintenance/reset-manifest.json').read_bytes())
+          assert rm=={'scope':'manual-sam-test-reset','bytes':len(rb),'sha256':hashlib.sha256(rb).hexdigest()}
+          assert base64.b64decode(Path('maintenance/reset.html').read_text().split('encoded="')[1].split('"')[0])==rb
+          print('PASS public fixed Loader, module and standalone Reset')
+          PY
