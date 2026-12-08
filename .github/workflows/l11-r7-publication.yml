@@ -1,0 +1,90 @@
+name: L11 R7 exact Test publication preparation
+on:
+  push:
+    branches: [feature/l11-r7-test-publication]
+    paths: ['.github/workflows/l11-r7-publication.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  prepare:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l11-r7-test-publication'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: s10459020/SAM
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9a5cefb8ea7cbd797e9b8739cbb38c81037b1b3b
+          path: pages
+      - name: Verify exact completed CI and artifact
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/48001075307 --jq '.head_sha+" "+.conclusion')" = 'a200fb84cbe6161484a9f7a3192724c0f36be309 success'
+          gh api repos/$GH_REPO/actions/runs/48001075307/artifacts > /tmp/artifacts.json
+          python - <<'PY'
+          import json
+          a=[x for x in json.load(open('/tmp/artifacts.json'))['artifacts'] if x['name']=='l11-install-acceptance' and not x['expired']]
+          assert len(a)==1 and a[0]['id']==16141460968 and a[0]['size_in_bytes']==31403 and a[0]['digest']=='sha256:d2ee2406f7adf0bc02a023d98e2ffafea43d9540f29c30a0e86173587226492a'
+          PY
+          gh api repos/$GH_REPO/actions/artifacts/16141460968/zip > /tmp/acceptance.zip
+          echo 'd2ee2406f7adf0bc02a023d98e2ffafea43d9540f29c30a0e86173587226492a  /tmp/acceptance.zip' | sha256sum -c
+          mkdir acceptance
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          with ZipFile('/tmp/acceptance.zip') as z:
+              assert sorted(z.namelist())==['SAM-acceptance.js','SAM-acceptance.manifest.json']
+              assert z.testzip() is None
+              for name in z.namelist(): Path('acceptance',name).write_bytes(z.read(name))
+          PY
+      - name: Prepare exact Test candidate
+        working-directory: pages
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '9a5cefb8ea7cbd797e9b8739cbb38c81037b1b3b'
+          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = '9a5cefb8ea7cbd797e9b8739cbb38c81037b1b3b'
+          test -z "$(git ls-remote origin refs/heads/feature/l11-r7-pages)"
+          python - <<'PY'
+          from pathlib import Path
+          import json,hashlib,base64
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          a=Path('../acceptance');raw=(a/'SAM-acceptance.js').read_bytes();mraw=(a/'SAM-acceptance.manifest.json').read_bytes();m=json.loads(mraw)
+          assert m=={'schema':'sam-l11-acceptance/v1','scope':'synthetic-test-only','sourceCommit':'a200fb84cbe6161484a9f7a3192724c0f36be309','bytes':len(raw),'sha256':sha(raw)}
+          p=Path('index.html');s=p.read_text();assert sha(p.read_bytes())=='51ddb562aaf273b262280cb4f22c1018ef7f35e2a52d84c302eb4475fb278cba'
+          old=Path('test/SAM.js').read_bytes();oldm=json.loads(Path('test/manifest.json').read_bytes())
+          assert sha(old)==oldm['sha256']=='ea68d1e1d430e9564241028f0e33aa37204f992065dc32f17d8163ba942d1784'
+          assert sha(Path('SAM.js').read_bytes())=='aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c'
+          assert sha(Path('loader-manifest.json').read_bytes())=='393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa'
+          anchor='const expected='+json.dumps(oldm,separators=(',',':'))+',encoded="'+base64.b64encode(old).decode()+'"'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,'const expected='+json.dumps(m,separators=(',',':'))+',encoded="'+base64.b64encode(raw).decode()+'"')
+          assert 'https://open.scriptable.app/run/SAM?action=update' in s
+          assert base64.b64decode(s.split('encoded="')[-1].split('"')[0])==raw
+          assert base64.b64decode(s.split('},encoded="')[1].split('"')[0])==Path('SAM.js').read_bytes()
+          p.write_text(s);Path('test/SAM.js').write_bytes(raw);Path('test/manifest.json').write_bytes(mraw)
+          Path('/tmp/assist-page.js').write_text(s.rsplit('<script>',1)[1].split('</script>')[0])
+          PY
+          node --check /tmp/assist-page.js
+          node --input-type=commonjs <<'JS'
+          const fs=require('fs'),vm=require('vm'),assert=require('assert/strict'),crypto=require('crypto');
+          const src=fs.readFileSync('/tmp/assist-page.js','utf8'),raw=fs.readFileSync('test/SAM.js','utf8');
+          async function run(fail){
+            let handler,copied=null;const area={focus(){},select(){}},button={disabled:true,addEventListener:(n,f)=>handler=f},status={},download={},window={location:{href:'unchanged'}};
+            const ids={l11copy:button,l11status:status,l11code:area,l11download:download};
+            vm.runInNewContext(src,{document:{getElementById:id=>ids[id]},atob,TextDecoder,TextEncoder,crypto:crypto.webcrypto,navigator:{clipboard:{writeText:async s=>{if(fail)throw Error('DENIED');copied=s}}},window});
+            for(let i=0;i<100&&button.disabled;i++)await new Promise(r=>setTimeout(r,10));
+            assert.equal(button.disabled,false);await handler();
+            if(fail){assert.equal(window.location.href,'unchanged');assert.equal(area.value,raw);assert.equal(area.hidden,false);assert.equal(copied,null)}
+            else{assert.equal(copied,raw);assert.equal(window.location.href,'scriptable:///open/SAM')}
+          }
+          (async()=>{await run(false);await run(true);console.log('PASS verified copy/navigation and denied fallback')})().catch(e=>{console.error(e);process.exitCode=1})
+          JS
+          sha256sum SAM.js loader-manifest.json index.html test/SAM.js test/manifest.json
+          git add index.html test/SAM.js test/manifest.json
+          test "$(git diff --cached --name-only | sort | tr '\n' ' ')" = 'index.html test/SAM.js test/manifest.json '
+          git -c user.name='SAM acceptance build' -c user.email='actions@users.noreply.github.com' commit -m 'Publish exact R7 synthetic acceptance candidate'
+          git push origin HEAD:refs/heads/feature/l11-r7-pages
+          echo "PAGES_CANDIDATE=$(git rev-parse HEAD)"
