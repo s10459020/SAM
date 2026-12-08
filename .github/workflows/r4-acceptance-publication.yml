@@ -1,0 +1,70 @@
+name: Prepare limited R4 acceptance module publication
+on:
+  push:
+    branches: [feature/r4-acceptance-publication]
+    paths: ['.github/workflows/r4-acceptance-publication.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  prepare:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/r4-acceptance-publication'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: s10459020/SAM
+      SOURCE: d35d7d8caf2a9955df5bdaeacef538f4857daa8c
+      BASE: e8134cadb5704cf49f8480bfaa7acdbc6dd44fd7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e8134cadb5704cf49f8480bfaa7acdbc6dd44fd7
+          path: pages
+      - name: Verify and obtain immutable acceptance build
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO --jq '.id|tostring')" = '1483096369'
+          test "$(gh api repos/$GH_REPO/git/ref/heads/develop --jq '.object.sha')" = "$SOURCE"
+          test "$(gh api repos/$GH_REPO/actions/runs/48086410757 --jq '.head_sha+" "+.conclusion')" = "$SOURCE success"
+          gh api repos/$GH_REPO/actions/runs/48086410757/artifacts > /tmp/artifacts.json
+          python - <<'PY'
+          import json
+          a=[x for x in json.load(open('/tmp/artifacts.json'))['artifacts'] if x['name']=='r4-acceptance-transport-only' and not x['expired']]
+          assert len(a)==1 and a[0]['id']==16179786295 and a[0]['size_in_bytes']==119863 and a[0]['digest']=='sha256:51f56600e122e7431350a513bdb0233f8a569d18d542a0c2fb99ee4a176ee541'
+          PY
+          gh api repos/$GH_REPO/actions/artifacts/16179786295/zip > /tmp/r4.zip
+          echo '51f56600e122e7431350a513bdb0233f8a569d18d542a0c2fb99ee4a176ee541  /tmp/r4.zip' | sha256sum -c
+      - name: Prepare exact three-file Pages candidate (no product Release)
+        working-directory: pages
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = "$BASE"
+          test -z "$(git ls-remote origin refs/heads/feature/r4-acceptance-pages)"
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import os,hashlib,json
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          old=Path('test/module.js').read_bytes()
+          assert sha(old)=='2471a888eec4f4728868714c5d00e4222d6064133b78761482243660017fac5c'
+          assert sha(Path('test/module-manifest.json').read_bytes())=='b9ce1cebf20cd1095a242753e7e45c102dfdb5f02071b8ab121f406604379dfc'
+          idx=Path('index.html').read_bytes()
+          assert sha(idx)=='1d1ea57f257cd504fe1a1012dc99882eb1daa0f6c638c69e759d2cd3ad09b357'
+          with ZipFile('/tmp/r4.zip') as z:
+              assert sorted(z.namelist())==['carrier-module.js','index.html','module-manifest.json'] and z.testzip() is None
+              b=z.read('carrier-module.js');m=z.read('module-manifest.json');p=z.read('index.html')
+          assert len(b)==132463 and sha(b)=='9c7bc80cd4440aa73c116d400a9927bebb02c0836e41cb23ef49dc8359e214d5' and b.endswith(old+b'}\n')
+          assert sha(m)=='aa89e2d46c4589343a36e2b2652e6b2425dd1f3514987506db194ffebcc18c83'
+          assert json.loads(m)=={'schema':'sam-test-module/v1','scope':'synthetic-test-only','abi':'sam-test-loader/v1','version':10,'sourceCommit':os.environ['SOURCE'],'bytes':len(b),'sha256':sha(b)}
+          assert sha(p)=='3d30718a85ca03a5f0ee0dfed3bf8be5e1ae37de885685f2e1839da878550c89'
+          i=p.index(b'<section id="r4-acceptance"');j=p.index(b'</section>',i)+len(b'</section>')
+          assert p[:i]+p[j:]==idx and b'https://open.scriptable.app/run/SAM?action=update&amp;r4=install' in p[i:j]
+          Path('index.html').write_bytes(p);Path('test/module.js').write_bytes(b);Path('test/module-manifest.json').write_bytes(m)
+          PY
+          git add index.html test/module.js test/module-manifest.json
+          test "$(git diff --cached --name-only | sort | tr '\n' ' ')" = 'index.html test/module-manifest.json test/module.js '
+          git -c user.name='SAM acceptance build' -c user.email='actions@users.noreply.github.com' commit -m 'Prepare temporary R4 acceptance entry; keep v9 normal runtime'
+          git push origin HEAD:refs/heads/feature/r4-acceptance-pages
+          echo "PAGES_CANDIDATE=$(git rev-parse HEAD)"
