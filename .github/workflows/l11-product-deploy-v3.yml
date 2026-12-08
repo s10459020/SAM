@@ -1,0 +1,55 @@
+name: L11 native product module v3 validation
+on:
+  push:
+    branches: [experiment/l11-product-deploy-v3]
+    paths: ['src/l11-product-test/**', '.github/workflows/l11-product-deploy-v3.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/experiment/l11-product-deploy-v3'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Reproduce actual installed fixed Loader and module v2
+        working-directory: src/l11-successor
+        run: |
+          set -euo pipefail
+          python build-native.py e218a6d1469e5b8d385a1812e520a9e293f424e4
+          python build-fixed-test.py e218a6d1469e5b8d385a1812e520a9e293f424e4
+          echo 'e902b6dfc1e4031685605ef80f2d7a56a548530c5f63156561c285716743dbd5  built/fixed-SAM.js' | sha256sum -c
+          python build-native-batch.py 8101ba867f1c1eaf21b21ef7f95aae12c7d934cf
+          echo 'e8d6fd98aff8a766aad0bf10d22201ebb11ee7899fdb364f5ebbad99f8148f5b  built/module.js' | sha256sum -c
+          echo '2e769cc0509081f44e42b0b18b637023da287efe46001fecb3f65e5bfdbafd75  built/module-manifest.json' | sha256sum -c
+          mkdir /tmp/sam-module-v2
+          cp built/module.js built/module-manifest.json /tmp/sam-module-v2/
+      - name: Reproducible product module and native host simulation
+        working-directory: src/l11-product-test
+        run: |
+          set -euo pipefail
+          python build-deploy.py "$GITHUB_SHA"
+          sha256sum built/*.js built/*.json > /tmp/product.sha
+          python build-deploy.py "$GITHUB_SHA"
+          sha256sum -c /tmp/product.sha
+          node native-test-host.test.js
+      - name: Exact fixed Loader v2 to v3 and actual product entry
+        working-directory: src/l11-product-test
+        run: |
+          set -euo pipefail
+          node deployment-entry.test.js ../l11-successor/built/fixed-SAM.js /tmp/sam-module-v2 ../l11-successor/fixed-test-loader.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l11-product-module-v3
+          path: |
+            src/l11-product-test/built/module.js
+            src/l11-product-test/built/module-manifest.json
+          if-no-files-found: error
