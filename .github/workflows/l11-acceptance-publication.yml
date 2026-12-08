@@ -16,14 +16,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 'df28a592f1bbe12d08765c063da4c55c6bfa078a'
+          ref: 'ba827843927a69f60503e6337cd9202514867e52'
           path: pages
       - name: Verify completed CI and download exact artifact
         shell: bash
         run: |
           set -euo pipefail
-          test "$(gh api repos/$GH_REPO/actions/runs/47980438217 --jq '.head_sha+" "+.conclusion')" = '2aebbf5998fb486d55fef05abff1f1bcb0ae89bd success'
-          gh api repos/$GH_REPO/actions/runs/47980438217/artifacts > /tmp/artifacts.json
+          test "$(gh api repos/$GH_REPO/actions/runs/47982939789 --jq '.head_sha+" "+.conclusion')" = 'a2833986d461562446cc111e5d7f7fb18435c57a success'
+          gh api repos/$GH_REPO/actions/runs/47982939789/artifacts > /tmp/artifacts.json
           python - <<'PY'
           import json
           a=[x for x in json.load(open('/tmp/artifacts.json'))['artifacts'] if x['name']=='l11-install-acceptance' and not x['expired']]
@@ -46,18 +46,18 @@ jobs:
         run: |
           set -euo pipefail
           cd pages
-          test "$(git rev-parse HEAD)" = 'df28a592f1bbe12d08765c063da4c55c6bfa078a'
-          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = 'df28a592f1bbe12d08765c063da4c55c6bfa078a'
-          test -z "$(git ls-remote origin refs/heads/feature/l11-direct-update-pages)"
+          test "$(git rev-parse HEAD)" = 'ba827843927a69f60503e6337cd9202514867e52'
+          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = 'ba827843927a69f60503e6337cd9202514867e52'
+          test -z "$(git ls-remote origin refs/heads/feature/l11-auto-verify-pages)"
           python - <<'PY'
           from pathlib import Path
           import json,hashlib,base64
           sha=lambda b:hashlib.sha256(b).hexdigest()
           a=Path('../acceptance');raw=(a/'SAM-acceptance.js').read_bytes();mraw=(a/'SAM-acceptance.manifest.json').read_bytes();m=json.loads(mraw)
-          assert m=={'schema':'sam-l11-acceptance/v1','scope':'synthetic-test-only','sourceCommit':'2aebbf5998fb486d55fef05abff1f1bcb0ae89bd','bytes':len(raw),'sha256':sha(raw)}
-          p=Path('index.html');s=p.read_text();assert sha(p.read_bytes())=='1e0008fe8dafe3a522d94160452e406b07fe706751f8125c5e24a2dfefa17d8c'
+          assert m=={'schema':'sam-l11-acceptance/v1','scope':'synthetic-test-only','sourceCommit':'a2833986d461562446cc111e5d7f7fb18435c57a','bytes':len(raw),'sha256':sha(raw)}
+          p=Path('index.html');s=p.read_text();assert sha(p.read_bytes())=='4dbc85bd5fad262b28853807906b57db1ae13c9a2ae7b1e13f89511be014d1de'
           old=Path('test/SAM.js').read_bytes();oldm=json.loads(Path('test/manifest.json').read_bytes())
-          assert sha(old)==oldm['sha256']=='a1dcd8b5683cbf646441ea1f1a0245c38aaa9eaf93a708eb1cca1a0ab8d42952'
+          assert sha(old)==oldm['sha256']=='d5a24b3b04bafc1deaa65c9491faf6744f9c058f7d79f04b03cc5d2597f09ff5'
           assert sha(Path('SAM.js').read_bytes())=='aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c'
           assert sha(Path('loader-manifest.json').read_bytes())=='393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa'
           def replace(old,new):
@@ -65,7 +65,7 @@ jobs:
               assert s.count(old)==1,old[:100]
               s=s.replace(old,new)
           replace('const expected='+json.dumps(oldm,separators=(',',':'))+',encoded="'+base64.b64encode(old).decode()+'"','const expected='+json.dumps(m,separators=(',',':'))+',encoded="'+base64.b64encode(raw).decode()+'"')
-          replace('<a href="https://open.scriptable.app/run/SAM">執行 SAM</a>','<a href="https://open.scriptable.app/run/SAM">執行 SAM</a> · <a href="https://open.scriptable.app/run/SAM?action=update">直接檢查 Test 更新（需新版 SAM）</a>')
+          assert 'https://open.scriptable.app/run/SAM?action=update' in s
           assert base64.b64decode(s.split('encoded="')[-1].split('"')[0])==raw
           assert base64.b64decode(s.split('},encoded="')[1].split('"')[0])==Path('SAM.js').read_bytes()
           p.write_text(s);Path('test/SAM.js').write_bytes(raw);Path('test/manifest.json').write_bytes(mraw)
@@ -90,5 +90,5 @@ jobs:
           git add index.html test/SAM.js test/manifest.json
           test "$(git diff --cached --name-only | sort | tr '\n' ' ')" = 'index.html test/SAM.js test/manifest.json '
           git -c user.name='SAM acceptance build' -c user.email='actions@users.noreply.github.com' commit -m 'Expose assisted Test updater and direct SAM editor links'
-          git push origin HEAD:refs/heads/feature/l11-direct-update-pages
+          git push origin HEAD:refs/heads/feature/l11-auto-verify-pages
           echo "PAGES_CANDIDATE=$(git rev-parse HEAD)"
