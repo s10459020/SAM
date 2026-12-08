@@ -24,9 +24,9 @@ jobs:
         working-directory: src/l11-successor
         run: |
           set -euo pipefail
-          python build-native.py
-          sha256sum built/*.js | tee /tmp/l11-build.sha
-          python build-native.py
+          python build-native.py "$GITHUB_SHA"
+          sha256sum built/*.js built/*.json | tee /tmp/l11-build.sha
+          python build-native.py "$GITHUB_SHA"
           sha256sum -c /tmp/l11-build.sha
           for t in async-platform async-manager native-adapters lifecycle-integrated native-integration; do node "$t.test.js"; done
       - name: Real browser storage integration
@@ -35,3 +35,11 @@ jobs:
           python -m pip install playwright==1.57.0
           python -m playwright install --with-deps chromium
           python browser-platform.test.py
+          python acceptance-entry.test.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l11-install-acceptance
+          path: |
+            src/l11-successor/built/SAM-acceptance.js
+            src/l11-successor/built/SAM-acceptance.manifest.json
+          if-no-files-found: error

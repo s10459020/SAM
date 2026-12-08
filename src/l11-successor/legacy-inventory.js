@@ -6,7 +6,7 @@ function legacyInventory({fm,entry,storage,hash,encode}){
  const root=fm.documentsDirectory(),j=(...p)=>p.reduce((a,b)=>fm.joinPath(a,b),root),exists=p=>fm.fileExists(p);
  const need=(v,m)=>{if(!v)throw Error(m)},canon=x=>x===null||typeof x!=='object'?JSON.stringify(x):Array.isArray(x)?'['+x.map(canon).join(',')+']':'{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+canon(x[k])).join(',')+'}';
  const read=(p,max)=>{need(exists(p)&&!fm.isDirectory(p)&&fm.fileSize(p)<=max,'LEGACY_FILE_SIZE');const d=fm.read(p);need(d,'LEGACY_READ');return d.getBytes()};
- const json=p=>{const s=fm.readString(p);need(typeof s==='string'&&s.length<=65536,'LEGACY_METADATA');return JSON.parse(s)};
+ const json=p=>{need(exists(p)&&!fm.isDirectory(p)&&fm.fileSize(p)<=65536,'LEGACY_METADATA_SIZE');const s=fm.readString(p);need(typeof s==='string'&&s.length<=65536,'LEGACY_METADATA');return JSON.parse(s)};
  const version=v=>typeof v==='string'&&/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(v);
  const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
  const verify=(t,p)=>{need(t?.channel==='test'&&version(t.version)&&digest(t.asset?.sha256)&&Number.isSafeInteger(t.asset.bytes)&&t.asset.bytes>0&&t.asset.bytes<=1048576,'LEGACY_TARGET');const b=read(p,1048576);need(b.length===t.asset.bytes&&hash(b)===t.asset.sha256,'LEGACY_HASH');return {version:t.version,sha256:t.asset.sha256}};
