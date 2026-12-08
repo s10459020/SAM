@@ -1,0 +1,86 @@
+name: SAM explicit entry repair v9 and release regression
+on:
+  push:
+    branches: [fix/l12-entry-repair-v9, develop]
+    paths: ['src/l11-product-test/**', '.github/workflows/l12-entry-repair-v9.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: f50ed54051139dc2f37efa09b5b1daf9ca094431
+          path: baseline-v6
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 0045f039fff8b187946e4f69e78b8eb4723cc60a
+          path: baseline-v7
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: s10459020/MoneyWidget
+          ref: 962baf2a1527157261352b993826eeab81b213d1
+          path: moneywidget
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Exact historical v6 and v7 and independently built App fixtures
+        run: |
+          set -euo pipefail
+          (cd baseline-v6/src/l11-product-test; python build-clean-v6.py f50ed54051139dc2f37efa09b5b1daf9ca094431; echo 'd4557fca20618eccc277a0d7ff95ae86119fe3343d5186846db7d328c663dc3f  built/fixed-SAM.js' | sha256sum -c; echo '35413386365ffecce9793d010c330186e84ef15dc002077645113c735c0f5095  built/module.js' | sha256sum -c)
+          (cd baseline-v7/src/l11-product-test; python build-finance-v7.py 0045f039fff8b187946e4f69e78b8eb4723cc60a; echo 'cc2f6969bbf536784a4887ca45ade626a61a529a88a067193b36d061158945b8  built/module.js' | sha256sum -c)
+          cd moneywidget/src/sam-app-v2
+          python build-release.py 962baf2a1527157261352b993826eeab81b213d1 1.1.1
+          echo 'ddfad600728a13dd1e51e92a9fab913d309a07a1c2e11ed00b2114499ce881f5  built/sam-app-moneywidget-v2-test.js' | sha256sum -c
+          echo '47915d107822777d9abd16a99bf4dba44da1bbc1e5daac259258829a125c3566  built/sam-app-moneywidget-v2-test.manifest.json' | sha256sum -c
+          cp -a built /tmp/mw111
+          python build-release.py 962baf2a1527157261352b993826eeab81b213d1 1.1.2
+          cp -a built /tmp/mw112-fixture-only
+          node finance.test.js
+      - name: Platform-only build and independent App upgrade regression
+        working-directory: src/l11-product-test
+        run: |
+          set -euo pipefail
+          test ! -e mw
+          python build-remote-v9.py "$GITHUB_SHA"
+          sha256sum built/* > /tmp/sam-v9.sha
+          python build-remote-v9.py "$GITHUB_SHA"
+          sha256sum -c /tmp/sam-v9.sha
+          echo '2e1c68417cb6debb6ba7e4157b802eb994fee879c26bda8dd73102dbd6bf980c  built/MoneyWidget.js' | sha256sum -c
+          echo '31c9a28e9b4eb1c1610eea2d0973615877f01fb1d28f10ec402d1b474de69d7f  built/manager.js' | sha256sum -c
+          test "$(wc -c < built/module.js)" -lt 110000
+          node remote-app-source.test.js /tmp/mw111 /tmp/mw112-fixture-only
+          node independent-entry.test.js
+          node remote-upgrade.test.js "$GITHUB_WORKSPACE/baseline-v6/src/l11-product-test" "$GITHUB_WORKSPACE/baseline-v7/src/l11-product-test" /tmp/mw111 /tmp/mw112-fixture-only
+      - name: Actual anonymous independent Release through exact SAM source logic
+        working-directory: src/l11-product-test
+        run: |
+          set -euo pipefail
+          node <<'JS'
+          const assert=require('node:assert/strict'),fs=require('node:fs'),crypto=require('node:crypto');
+          const {remoteAppSource}=require('./remote-app-source');
+          const hash=b=>crypto.createHash('sha256').update(Buffer.from(b)).digest('hex');
+          const t={hash,decode:b=>Buffer.from(b).toString('utf8'),async request(url,binary){let u=url;for(let i=0;i<4;i++){const r=await fetch(u,{redirect:'manual',headers:binary?{Accept:'application/octet-stream'}:{Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}});if([301,302,303,307,308].includes(r.status)){const x=r.headers.get('location');assert.ok(binary&&/^https:\/\/(release-assets\.githubusercontent\.com|objects\.githubusercontent\.com)\//.test(x),'unexpected redirect');u=x;continue}return {status:r.status,url:r.url,bytes:Array.from(new Uint8Array(await r.arrayBuffer()))}}throw Error('redirect bound')}};
+          (async()=>{const s=remoteAppSource(t,'test'),x=await s.discover(null);assert.equal(x.version,'1.1.1');assert.equal(x.releaseId,473671707);assert.equal(x.asset.id,850269141);assert.equal(x.manifest.id,850269142);assert.equal(x.buildCommit,'962baf2a1527157261352b993826eeab81b213d1');assert.equal(x.sha256,'ddfad600728a13dd1e51e92a9fab913d309a07a1c2e11ed00b2114499ce881f5');assert.deepEqual(Buffer.from((await s.fetch(x)).bytes),fs.readFileSync('/tmp/mw111/sam-app-moneywidget-v2-test.js'));assert.equal(await s.discover(x),null);console.log('PASS actual anonymous independent release exact source, tag, asset IDs, manifest, bytes and current-version no-op')})().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sam-entry-repair-v9
+          path: |
+            src/l11-product-test/built/module.js
+            src/l11-product-test/built/module-manifest.json
+            src/l11-product-test/built/fixed-SAM.js
+            src/l11-product-test/built/fixed-SAM.manifest.json
+          if-no-files-found: error
