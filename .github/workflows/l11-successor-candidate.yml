@@ -1,13 +1,13 @@
 name: L11 successor isolated candidate validation
 on:
   push:
-    branches: [experiment/l11-shared-storage-r3]
+    branches: [experiment/l11-native-race-r6]
     paths: ['src/l11-successor/**', '.github/workflows/l11-successor-candidate.yml']
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/experiment/l11-shared-storage-r3'
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/experiment/l11-native-race-r6'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -28,7 +28,7 @@ jobs:
           sha256sum built/*.js built/*.json | tee /tmp/l11-build.sha
           python build-native.py "$GITHUB_SHA"
           sha256sum -c /tmp/l11-build.sha
-          for t in test-update-assist shared-file-probe shared-session shared-entry shared-dispatch async-platform async-manager native-adapters lifecycle-integrated native-integration; do node "$t.test.js"; done
+          for t in native-race test-update-assist shared-file-probe shared-session shared-entry shared-dispatch async-platform async-manager native-adapters lifecycle-integrated native-integration; do node "$t.test.js"; done
       - name: Real browser storage integration
         working-directory: src/l11-successor
         run: |
