@@ -43,6 +43,12 @@ with tempfile.TemporaryDirectory() as td:
   with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'SAM-SELF-R1-ci'}),timeout=40) as resp:payload=resp.read(n+1)
   assert len(payload)==n and hashlib.sha256(payload).hexdigest()==h;(prior35/name).write_bytes(payload)
  run('upgrade-0.3.5',['node','c05-v030-upgrade.js',str(prior35),str(out/'release'),'0.3.5','e8eebd38fde13038ee1bfd2acb3b356f88f01ee5'],test/'loader')
+ prior36=w/'published-0.3.6';prior36.mkdir()
+ for name,n,h in [('sam-manager-l3-v2-test.js',69211,'ee7a6641d6db2b5daf6d2e3265c866b4c865ddd649d866f384e8f5f5b8e4b992'),('sam-manager-l3-v2-test.manifest.json',469,'35d692c402af150054be900aa5109200f2588b1f73c5ed4d84f4fd1e15d60821')]:
+  url='https://github.com/s10459020/SAM/releases/download/sam-manager-l3-v2-test-v0.3.6/'+name
+  with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'SAM-SELF-R1-ci'}),timeout=40) as resp:payload=resp.read(n+1)
+  assert len(payload)==n and hashlib.sha256(payload).hexdigest()==h;(prior36/name).write_bytes(payload)
+ run('upgrade-0.3.6',['node','c05-v030-upgrade.js',str(prior36),str(out/'release'),'0.3.6','2f091af74881c4ed0b13fde50b266f83785ca0cd'],test/'loader')
  # Real previously published Manager inputs, not freshly invented test releases.
  for v,commit,items in [('0.3.0','0b4ce8fff2fd93b1983736c513d3243ccfcba0a6',[(54524,'67508f6f275a036391a8b51f6e145faacf218a8ef65623be469d8678debaaea9'),(469,'7f81aa818a7f8a37f5235983bc5d29ea2b085b276903d65f338a4c6c920ec099')]),('0.3.1','18bc9a97683f799dacec14e8b1ca3a4c65a89023',[(54620,'ec6e187fe115d8d8c348f83397b3415ea304076a8ae93651ca29821f6946bc89'),(469,'7b23a6a0edc528031dce4028c0b72451cf076f683f069e130cb464868256eb67')]),('0.3.2','41903e8f6e99076f03417cd4333e1a93b7f93dca',[(56004,'a066184c45b2ac6e500286461a0dd5db4a6e3a30b4e93e9dc49292adf3b0b239'),(469,'557a59a731e5437014ff03e1fae6261b21f9d23eb61c02f7a85bce0bb1c91c23')])]:
   prev=w/v;prev.mkdir()
