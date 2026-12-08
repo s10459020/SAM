@@ -48,6 +48,10 @@ function apply(state,now,op){validate(state);need(op&&typeof op.type==='string',
  case 'reorder': need(Array.isArray(op.ids)&&op.ids.length===s.items.length&&new Set(op.ids).size===op.ids.length,'ORDER');s.items=op.ids.map(id=>item(s,id));break;
  case 'deleteItem': i=item(s,op.itemId);need(op.confirmed===true,'DELETE_CONFIRM');s.items=s.items.filter(x=>x.id!==i.id);if(s.undo?.itemId===i.id)s.undo=null;break;
  case 'adjust': i=item(s,op.itemId);i.R=add(i.R,amount(op.amount,'nonzero'));if(s.undo?.itemId===i.id)s.undo=null;break;
+ // Manual credits are new allocations, not balance corrections. An explicit extra rule run
+ // does not consume or modify any scheduled occurrence. Existing schema/cursor remains exact.
+ case 'credit': i=item(s,op.itemId);i.R=add(i.R,amount(op.amount,'positive'));i.B=Math.max(0,i.R);if(s.undo?.itemId===i.id)s.undo=null;break;
+ case 'triggerRule': i=item(s,op.itemId);r=rule(i,op.ruleId);need(op.confirmed===true&&op.ruleRevision===r.revision&&op.mode==='extra','RULE_TRIGGER_CONFIRM');i.R=add(r.resetBeforeCredit?0:i.R,r.amount);i.B=Math.max(0,i.R);if(s.undo?.itemId===i.id)s.undo=null;break;
  case 'action': i=item(s,op.itemId);need(op.revision===i.revision,'STALE_ACTION');{const a=i.shortcuts.find(x=>x.id===op.actionId);need(a,'ACTION_UNKNOWN');i.R=add(i.R,a.amount);s.undo={id:nextId(s,'u'),itemId:i.id,amount:-a.amount};}break;
  case 'undo': i=item(s,op.itemId);need(op.revision===i.revision,'STALE_ACTION');need(s.undo&&s.undo.itemId===i.id&&s.undo.id===op.undoId,'UNDO_UNAVAILABLE');i.R=add(i.R,s.undo.amount);s.undo=null;break;
  case 'addRule': i=item(s,op.itemId);r=newRule(s,i,op.rule,now);i.rules.push(r);resultId=r.id;break;
