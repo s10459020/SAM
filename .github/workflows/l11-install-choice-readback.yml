@@ -1,0 +1,49 @@
+name: SAM install entry choice public readback
+on:
+  push:
+    branches: [feature/l11-clean-install-v6-publication]
+    paths: ['.github/workflows/l11-install-choice-readback.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Verify published page and unchanged v6 payload
+        run: |
+          set -euo pipefail
+          for n in $(seq 1 12); do
+            curl -fsSL --max-time 10 https://s10459020.github.io/SAM/ -o index.html || true
+            if test -f index.html && test "$(git hash-object index.html)" = '1bcb4b0a1129d7d8585cd61641d58320882b831a'; then break; fi
+            sleep 5
+          done
+          test "$(git hash-object index.html)" = '1bcb4b0a1129d7d8585cd61641d58320882b831a'
+          curl -fsSL --max-time 15 https://s10459020.github.io/SAM/test/SAM.js -o SAM.js
+          echo 'd4557fca20618eccc277a0d7ff95ae86119fe3343d5186846db7d328c663dc3f  SAM.js' | sha256sum -c
+          python - <<'PY'
+          from pathlib import Path
+          import base64,re
+          s=Path('index.html').read_text()
+          assert base64.b64decode(re.findall(r'encoded="([A-Za-z0-9+/=]+)"',s)[-1])==Path('SAM.js').read_bytes()
+          for x in ['全新安裝（沒有 SAM 腳本）','替換既有 SAM 腳本','id="freshcopy"','id="l11copy"','test/SAM.js','action=update']:
+              assert x in s
+          Path('install.cjs').write_text(s.rsplit('<script>',1)[1].split('</script>')[0])
+          PY
+          node --check install.cjs
+          node <<'JS'
+          const fs=require('fs'),vm=require('vm'),assert=require('assert/strict'),crypto=require('crypto');
+          const code=fs.readFileSync('install.cjs','utf8'),raw=fs.readFileSync('SAM.js','utf8');
+          async function test(fail){
+            let copied=null;const mk=()=>({disabled:true,addEventListener(n,f){this.click=f}});const fresh=mk(),replace=mk(),download={},status={},area={hidden:true,focus(){},select(){}},window={location:{href:'unchanged'}};
+            const ids={freshcopy:fresh,l11copy:replace,l11download:download,l11status:status,l11code:area};
+            vm.runInNewContext(code,{document:{getElementById:k=>ids[k]},window,atob,TextDecoder,TextEncoder,crypto:crypto.webcrypto,navigator:{clipboard:{writeText:async s=>{if(fail)throw Error('DENIED');copied=s}}}});
+            for(let i=0;i<100&&fresh.disabled;i++)await new Promise(r=>setTimeout(r,10));
+            assert.equal(fresh.disabled,false);assert.equal(replace.disabled,false);assert.equal(download.href,'test/SAM.js');
+            await fresh.click();assert.equal(window.location.href,'unchanged');
+            if(fail){assert.equal(area.hidden,false);assert.equal(area.value,raw);assert.equal(copied,null)}else assert.equal(copied,raw);
+            await replace.click();
+            assert.equal(window.location.href,fail?'unchanged':'scriptable:///open/SAM');
+          }
+          (async()=>{await test(false);await test(true);console.log('PASS verified import link, separate copy actions and denied fallback')})().catch(e=>{console.error(e);process.exitCode=1})
+          JS
