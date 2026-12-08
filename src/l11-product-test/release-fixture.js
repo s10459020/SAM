@@ -1,0 +1,9 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const {REPO,ID,API,STEM}=require('./remote-app-source');
+const hash=b=>crypto.createHash('sha256').update(Buffer.from(b)).digest('hex');
+const bytes=x=>Array.from(Buffer.from(x));
+const json=x=>bytes(JSON.stringify(x));
+function packageFixture(dir,id){const code=fs.readFileSync(path.join(dir,STEM+'.js')),manifest=fs.readFileSync(path.join(dir,STEM+'.manifest.json')),m=JSON.parse(manifest);const asset=(name,b,n)=>({id:n,name,url:API+'/releases/assets/'+n,browser_download_url:'https://github.com/'+REPO+'/releases/download/'+m.tag+'/'+name,size:b.length,digest:'sha256:'+hash(b),state:'uploaded'});const release={id,draft:false,prerelease:true,published_at:'2026-12-08T10:00:00Z',tag_name:m.tag,target_commitish:m.buildCommit,assets:[asset(STEM+'.js',code,id*10+1),asset(STEM+'.manifest.json',manifest,id*10+2)]};return {release,code,manifest,m}}
+function fixtureTransport(packages){const f={packages,requests:[],mutate:null,hash,decode:b=>Buffer.from(b).toString('utf8'),async request(url,binary){f.requests.push({url,binary});let b=null;if(url==='https://api.github.com/repositories/'+ID)b=json({id:ID,full_name:REPO,private:false});else if(url===API+'/releases?per_page=30&page=1')b=json(f.packages.map(p=>p.release));else for(const p of f.packages){const r=p.release;if(url===API+'/releases/'+r.id)b=json(r);if(url===API+'/git/ref/tags/'+r.tag_name)b=json({ref:'refs/tags/'+r.tag_name,object:{type:'commit',sha:r.target_commitish}});for(const a of r.assets)if(url===a.browser_download_url)b=bytes(a.name.endsWith('.manifest.json')?p.manifest:p.code)}if(b===null)throw Error('UNEXPECTED_URL '+url);const result={status:200,url,bytes:b};return f.mutate?f.mutate(result,url,binary):result}};return f}
+module.exports={packageFixture,fixtureTransport,hash,json};

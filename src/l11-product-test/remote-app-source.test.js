@@ -1,0 +1,17 @@
+'use strict';
+const assert=require('node:assert/strict');const {remoteAppSource,API,ID,REPO}=require('./remote-app-source');const {packageFixture,fixtureTransport,json}=require('./release-fixture');
+const a=packageFixture(process.argv[2],11),b=packageFixture(process.argv[3],12);let n=0;const pass=s=>{n++;console.log('PASS '+s)};const copy=x=>JSON.parse(JSON.stringify(x));
+(async()=>{
+const f=fixtureTransport([a]),s=remoteAppSource(f,'test'),t=await s.discover(null);assert.equal(t.version,'1.1.1');assert.equal(t.repository,REPO);assert.deepEqual(Buffer.from((await s.fetch(t)).bytes),a.code);pass('independent app exact release manifest, tag, asset ID and bytes');
+const legacy={component:'app',packageId:'moneywidget',channel:'test',abi:'sam-app/v2-candidate',version:'1.1.0',buildCommit:'a'.repeat(40),sha256:'b'.repeat(64),delivery:'bundled-synthetic-test',sourceRepository:REPO};assert.deepEqual(await s.discover(legacy),t);assert.equal(await s.discover(t),null);pass('bundled prior migration and exact current');
+f.packages=[b,a];const t2=await s.discover(t);assert.equal(t2.version,'1.1.2');assert.deepEqual(Buffer.from((await s.fetch(t2)).bytes),b.code);pass('select higher independent app release');
+f.packages=[a];await assert.rejects(s.discover(t2),/DOWNGRADE/);await assert.rejects(s.discover({...t,sha256:'b'.repeat(64)}),/SAME_VERSION_DRIFT/);await assert.rejects(s.discover({...legacy,sourceRepository:'other/MoneyWidget'}),/PRIOR_SOURCE/);pass('reject downgrade, same-version drift, foreign prior');
+f.mutate=(r,u)=>u.endsWith('/'+ID)?{...r,bytes:json({id:ID,full_name:'other/MoneyWidget',private:false})}:r;await assert.rejects(s.discover(null),/RELEASE_REPO/);f.mutate=null;pass('repository identity');
+for(const patch of [r=>{r.assets[0].browser_download_url='https://example.com/x'},r=>{r.assets[0].digest='sha256:bad'},r=>{r.assets.push(r.assets[0])},r=>{r.target_commitish='develop'}]){const q={...a,release:copy(a.release)};patch(q.release);f.packages=[q];await assert.rejects(s.discover(null));}f.packages=[a];pass('reject foreign download URL, missing digest, duplicate asset and mutable commit');
+f.mutate=(r,u)=>u.includes('/git/ref/')?{...r,bytes:json({ref:'refs/tags/'+a.m.tag,object:{type:'commit',sha:'f'.repeat(40)}})}:r;await assert.rejects(s.fetch(t),/RELEASE_TAG/);f.mutate=null;pass('tag commit drift');
+f.mutate=(r,u)=>u.includes('/releases/download/')?{...r,url:'https://evil.example/x'}:r;await assert.rejects(s.fetch(t),/RELEASE_HTTP/);f.mutate=null;pass('unexpected final redirect rejected');
+for(const name of ['.manifest.json','.js']){f.mutate=(r,u)=>u.includes('/releases/download/')&&u.endsWith(name)?{...r,bytes:[...r.bytes.slice(0,-1),0]}:r;await assert.rejects(s.fetch(t),/RELEASE_HASH/)}f.mutate=null;pass('manifest and payload integrity');
+const changed={...a,release:copy(a.release)};changed.release.assets[0].id+=100;changed.release.assets[0].url=API+'/releases/assets/'+changed.release.assets[0].id;f.packages=[changed];await assert.rejects(s.fetch(t),/RELEASE_TARGET_DRIFT/);f.packages=[a];pass('asset ID drift after discovery');
+const wrong={...a,release:{...a.release,prerelease:false}};f.packages=[wrong];await assert.rejects(s.discover(null),/NO_COMPATIBLE/);assert.throws(()=>remoteAppSource(f,'official'),/CHANNEL/);pass('Official/draft not eligible');
+console.log(n+'/'+n+' passed');
+})().catch(e=>{console.error(e);process.exitCode=1});
