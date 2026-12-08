@@ -1,0 +1,61 @@
+name: Publish explicit entry repair v9
+on:
+  push:
+    branches: [feature/l12-entry-repair-v9-publication]
+    paths: ['.github/workflows/l12-entry-repair-v9-publication.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  prepare:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l12-entry-repair-v9-publication'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: s10459020/SAM
+      SOURCE: fab880be5b76c3479092a50a78dfbc1ca4355fcf
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c0f8e68a0ee308ba4f94818090bbaf55fabb7957
+          path: pages
+      - name: Verify develop and exact artifact
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/git/ref/heads/develop --jq '.object.sha')" = "$SOURCE"
+          test "$(gh api repos/$GH_REPO/actions/runs/48063223154 --jq '.head_sha+" "+.conclusion')" = "$SOURCE success"
+          gh api repos/$GH_REPO/actions/runs/48063223154/artifacts > /tmp/artifacts.json
+          python - <<'PY'
+          import json
+          a=[x for x in json.load(open('/tmp/artifacts.json'))['artifacts'] if x['name']=='sam-entry-repair-v9' and not x['expired']]
+          assert len(a)==1 and a[0]['id']==16169410984 and a[0]['size_in_bytes']==66773 and a[0]['digest']=='sha256:74b81e0f10d192c3db72e0e96ac5439fc114a496a2ca39ee40a3796575169477'
+          PY
+          gh api repos/$GH_REPO/actions/artifacts/16169410984/zip > /tmp/v9.zip
+          echo '74b81e0f10d192c3db72e0e96ac5439fc114a496a2ca39ee40a3796575169477  /tmp/v9.zip' | sha256sum -c
+      - name: Prepare module-only candidate
+        working-directory: pages
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'c0f8e68a0ee308ba4f94818090bbaf55fabb7957'
+          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = 'c0f8e68a0ee308ba4f94818090bbaf55fabb7957'
+          test -z "$(git ls-remote origin refs/heads/feature/l12-entry-repair-v9-pages)"
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import json,hashlib,os
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          with ZipFile('/tmp/v9.zip') as z:
+              assert sorted(z.namelist())==['fixed-SAM.js','fixed-SAM.manifest.json','module-manifest.json','module.js'] and z.testzip() is None
+              raw=z.read('module.js');mraw=z.read('module-manifest.json');m=json.loads(mraw)
+          assert m=={'schema':'sam-test-module/v1','scope':'synthetic-test-only','abi':'sam-test-loader/v1','version':9,'sourceCommit':os.environ['SOURCE'],'bytes':len(raw),'sha256':sha(raw)}
+          assert len(raw)<110000
+          assert sha(Path('test/module.js').read_bytes())=='c2bd7614b0960616078c3067f0f9fbf8df9e799f522b2bf9b8f941b9872b2554'
+          Path('test/module.js').write_bytes(raw);Path('test/module-manifest.json').write_bytes(mraw)
+          PY
+          sha256sum test/module.js test/module-manifest.json
+          git add test/module.js test/module-manifest.json
+          test "$(git diff --cached --name-only | sort | tr '\n' ' ')" = 'test/module-manifest.json test/module.js '
+          git -c user.name='SAM acceptance build' -c user.email='actions@users.noreply.github.com' commit -m 'Publish explicit entry repair v9 Test module'
+          git push origin HEAD:refs/heads/feature/l12-entry-repair-v9-pages
+          echo "PAGES_CANDIDATE=$(git rev-parse HEAD)"
