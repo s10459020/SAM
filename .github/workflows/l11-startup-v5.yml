@@ -1,0 +1,59 @@
+name: L11 direct startup v5 validation
+on:
+  push:
+    branches: [experiment/l11-startup-v5]
+    paths: ['src/l11-product-test/**', '.github/workflows/l11-startup-v5.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/experiment/l11-startup-v5'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Reproduce published v3 and v4
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/v3-tree /tmp/v3 /tmp/v4
+          git archive cd703fcf578752bd3649517b0c6f5441a6403c58 src/l11-product-test | tar -xf - -C /tmp/v3-tree
+          cd /tmp/v3-tree/src/l11-product-test
+          python build-deploy.py cd703fcf578752bd3649517b0c6f5441a6403c58
+          echo 'f959b6dea702855746cee33466ab4aecb1f679f9190644017a99aa167080661f  built/module.js' | sha256sum -c
+          cp built/{module.js,module-manifest.json,app.js,manager.js} /tmp/v3/
+          cd "$GITHUB_WORKSPACE/src/l11-product-test"
+          python build-independent.py 7bbd3c942470679f0aeeb34ec9bbba4953d9e4a4
+          echo '7d106002d0047e5673a081d8683af7f42b27c600b4fed04639fb8db0bc95ed45  built/module.js' | sha256sum -c
+          cp built/{module.js,module-manifest.json,MoneyWidget.js} /tmp/v4/
+      - name: Reproduce v5 fixed entry, exact unchanged MoneyWidget and product packages
+        working-directory: src/l11-product-test
+        run: |
+          set -euo pipefail
+          python build-startup-v5.py "$GITHUB_SHA"
+          sha256sum built/*.js built/*.json >/tmp/v5.sha
+          python build-startup-v5.py "$GITHUB_SHA"
+          sha256sum -c /tmp/v5.sha
+          cmp built/MoneyWidget.js /tmp/v4/MoneyWidget.js
+          cmp built/app.js /tmp/v3/app.js
+          cmp built/manager.js /tmp/v3/manager.js
+          node fixed-loader-v2.test.js
+          node independent-entry.test.js
+          node startup-v5.test.js /tmp/v3 ./fixed-loader-v2.js ignored /tmp/v4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l11-startup-v5
+          path: |
+            src/l11-product-test/built/module.js
+            src/l11-product-test/built/module-manifest.json
+            src/l11-product-test/built/fixed-SAM.js
+            src/l11-product-test/built/fixed-SAM.manifest.json
+          if-no-files-found: error
