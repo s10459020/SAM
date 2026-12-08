@@ -1,0 +1,68 @@
+name: L11 exact batch module v2 publication
+on:
+  push:
+    branches: [feature/l11-batch-v2-publication]
+    paths: ['.github/workflows/l11-batch-v2-publication.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  prepare:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l11-batch-v2-publication'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: s10459020/SAM
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dcf46f4ffcdad4bd7011b8cd798cf84351c96fa6
+          path: pages
+      - name: Verify completed fixed CI and artifact
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/48012675008 --jq '.head_sha+" "+.conclusion')" = '8101ba867f1c1eaf21b21ef7f95aae12c7d934cf success'
+          gh api repos/$GH_REPO/actions/runs/48012675008/artifacts > /tmp/artifacts.json
+          python - <<'PY'
+          import json
+          a=[x for x in json.load(open('/tmp/artifacts.json'))['artifacts'] if x['name']=='l11-batch-module-v2' and not x['expired']]
+          assert len(a)==1 and a[0]['id']==16145717270 and a[0]['size_in_bytes']==6814 and a[0]['digest']=='sha256:9f9099f3cfa1cb0b96746b018a20a0612dcc028361db06b20e2be59cee04a20f'
+          PY
+          gh api repos/$GH_REPO/actions/artifacts/16145717270/zip > /tmp/module.zip
+          echo '9f9099f3cfa1cb0b96746b018a20a0612dcc028361db06b20e2be59cee04a20f  /tmp/module.zip' | sha256sum -c
+      - name: Prepare module-only Pages candidate
+        working-directory: pages
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 'dcf46f4ffcdad4bd7011b8cd798cf84351c96fa6'
+          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = 'dcf46f4ffcdad4bd7011b8cd798cf84351c96fa6'
+          test -z "$(git ls-remote origin refs/heads/feature/l11-batch-v2-pages)"
+          sha256sum -c <<'EOF'
+          aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c  SAM.js
+          393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa  loader-manifest.json
+          0b857bb28749cdf7518368b3d09c8dbcb440aee2ae381cdc28a63a873d4578fe  index.html
+          e902b6dfc1e4031685605ef80f2d7a56a548530c5f63156561c285716743dbd5  test/SAM.js
+          7809362e792c8c79a82f528cec09c4503124d41097e11df99e4e75824187cdd1  test/manifest.json
+          2b2cfcc3d59374b1b478732c50470c71c54664eca56267a30498d1c09a2fd4a6  test/module.js
+          700826dbba158b4e262633306eeb1e6f29e806fd4a12685039b24e6429b9b736  test/module-manifest.json
+          EOF
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import json,hashlib
+          with ZipFile('/tmp/module.zip') as z:
+              assert sorted(z.namelist())==['module-manifest.json','module.js']
+              assert z.testzip() is None
+              raw=z.read('module.js');mb=z.read('module-manifest.json');m=json.loads(mb)
+          assert m=={'schema':'sam-test-module/v1','scope':'synthetic-test-only','abi':'sam-test-loader/v1','version':2,'sourceCommit':'8101ba867f1c1eaf21b21ef7f95aae12c7d934cf','bytes':len(raw),'sha256':hashlib.sha256(raw).hexdigest()}
+          assert len(raw)<1048576
+          Path('test/module.js').write_bytes(raw);Path('test/module-manifest.json').write_bytes(mb)
+          print('PASS independent module v2 exact manifest')
+          PY
+          sha256sum SAM.js loader-manifest.json index.html test/SAM.js test/manifest.json test/module.js test/module-manifest.json
+          git add test/module.js test/module-manifest.json
+          test "$(git diff --cached --name-only | sort | tr '\n' ' ')" = 'test/module-manifest.json test/module.js '
+          git -c user.name='SAM acceptance build' -c user.email='actions@users.noreply.github.com' commit -m 'Publish consolidated native Test module v2 only'
+          git push origin HEAD:refs/heads/feature/l11-batch-v2-pages
+          echo "PAGES_CANDIDATE=$(git rev-parse HEAD)"
