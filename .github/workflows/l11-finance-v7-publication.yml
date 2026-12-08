@@ -1,0 +1,72 @@
+name: L11 exact MoneyWidget finance v7 publication
+on:
+  push:
+    branches: [feature/l11-finance-v7-publication]
+    paths: ['.github/workflows/l11-finance-v7-publication.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  prepare:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l11-finance-v7-publication'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: s10459020/SAM
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6822c986f96bd4b1ce6f5852670e564ac3c25527
+          path: pages
+      - name: Verify completed fixed CI and artifact
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/48051765811 --jq '.head_sha+" "+.conclusion')" = '0045f039fff8b187946e4f69e78b8eb4723cc60a success'
+          gh api repos/$GH_REPO/actions/runs/48051765811/artifacts > /tmp/artifacts.json
+          python - <<'PY'
+          import json
+          a=[x for x in json.load(open('/tmp/artifacts.json'))['artifacts'] if x['name']=='l11-finance-v7' and not x['expired']]
+          assert len(a)==1 and a[0]['id']==16163129917 and a[0]['size_in_bytes']==51659 and a[0]['digest']=='sha256:27985ccffac1bdd2414fceb41ed42cbaa9ce6191e7a071ecdbd92cda8d30bd0b'
+          PY
+          gh api repos/$GH_REPO/actions/artifacts/16163129917/zip > /tmp/module.zip
+          echo '27985ccffac1bdd2414fceb41ed42cbaa9ce6191e7a071ecdbd92cda8d30bd0b  /tmp/module.zip' | sha256sum -c
+      - name: Prepare module-only Pages candidate
+        working-directory: pages
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '6822c986f96bd4b1ce6f5852670e564ac3c25527'
+          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = '6822c986f96bd4b1ce6f5852670e564ac3c25527'
+          test -z "$(git ls-remote origin refs/heads/feature/l11-finance-v7-pages)"
+          test "$(git hash-object index.html)" = '0f05ced62c9f841f82824a3612eb32290ab9da40'
+          sha256sum -c <<'EOF'
+          aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c  SAM.js
+          393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa  loader-manifest.json
+          d4557fca20618eccc277a0d7ff95ae86119fe3343d5186846db7d328c663dc3f  test/SAM.js
+          7f76af38ae2671b288fa58c4feed0242b8ea893a7caf66c7ba5fe024afc6af4e  test/manifest.json
+          35413386365ffecce9793d010c330186e84ef15dc002077645113c735c0f5095  test/module.js
+          9ab8a23a0e10e61e5830094413d061f05f374b828fd05f30ee912f5c4305834d  test/module-manifest.json
+          c23de441b53949bbd4f403a5b226475a90cba8d758077a41005b28ceba8b2c7a  maintenance/SAM-Reset.js
+          4808ed93313fecc643f2eb8b5484b5cbdd957d0b46acfb9175edab5372520a3a  maintenance/reset.html
+          6a32d6e6ba8c3ec55ac0db94acb84484d8a6279d34c62f338cff3e40d7deeb92  maintenance/reset-manifest.json
+          EOF
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import json,hashlib
+          with ZipFile('/tmp/module.zip') as z:
+              assert sorted(z.namelist())==['module-manifest.json','module.js']
+              assert z.testzip() is None
+              raw=z.read('module.js');mb=z.read('module-manifest.json');m=json.loads(mb)
+          assert m=={'schema':'sam-test-module/v1','scope':'synthetic-test-only','abi':'sam-test-loader/v1','version':7,'sourceCommit':'0045f039fff8b187946e4f69e78b8eb4723cc60a','bytes':len(raw),'sha256':hashlib.sha256(raw).hexdigest()}
+          assert len(raw)==155322 and hashlib.sha256(raw).hexdigest()=='cc2f6969bbf536784a4887ca45ade626a61a529a88a067193b36d061158945b8'
+          assert hashlib.sha256(mb).hexdigest()=='64a3f7222f0119eaacd29f4fcf54fefc464a7e2c080dd911e83a2257188d9a99'
+          Path('test/module.js').write_bytes(raw);Path('test/module-manifest.json').write_bytes(mb)
+          print('PASS finance v7 exact manifest')
+          PY
+          sha256sum SAM.js loader-manifest.json index.html test/SAM.js test/manifest.json test/module.js test/module-manifest.json
+          git add test/module.js test/module-manifest.json
+          test "$(git diff --cached --name-only | sort | tr '\n' ' ')" = 'test/module-manifest.json test/module.js '
+          git -c user.name='SAM acceptance build' -c user.email='actions@users.noreply.github.com' commit -m 'Publish MoneyWidget finance v7 Test module only'
+          git push origin HEAD:refs/heads/feature/l11-finance-v7-pages
+          echo "PAGES_CANDIDATE=$(git rev-parse HEAD)"
