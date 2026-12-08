@@ -1,0 +1,65 @@
+name: L11 consolidated Test module v2
+on:
+  push:
+    branches: [experiment/l11-native-batch-v2]
+    paths: ['src/l11-successor/**', '.github/workflows/l11-batch-v2.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/experiment/l11-native-batch-v2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Regression and independent process batch
+        working-directory: src/l11-successor
+        run: |
+          set -euo pipefail
+          for t in fixed-test-loader native-race native-batch native-batch-process; do node "$t.test.js"; done
+      - name: Reproduce installed Loader and build v2 module
+        working-directory: src/l11-successor
+        run: |
+          set -euo pipefail
+          python build-native.py e218a6d1469e5b8d385a1812e520a9e293f424e4
+          python build-fixed-test.py e218a6d1469e5b8d385a1812e520a9e293f424e4
+          echo 'e902b6dfc1e4031685605ef80f2d7a56a548530c5f63156561c285716743dbd5  built/fixed-SAM.js' | sha256sum -c
+          echo '2b2cfcc3d59374b1b478732c50470c71c54664eca56267a30498d1c09a2fd4a6  built/module.js' | sha256sum -c
+          python build-native-batch.py "$GITHUB_SHA"
+          sha256sum built/module.js built/module-manifest.json | tee /tmp/batch.sha
+          python build-native-batch.py "$GITHUB_SHA"
+          sha256sum -c /tmp/batch.sha
+      - name: Actual installed Loader upgrades to module v2, Widget reopens offline
+        working-directory: src/l11-successor
+        run: |
+          set -euo pipefail
+          node --input-type=commonjs <<'JS'
+          const {compileModule}=require('./fixed-test-loader'),fs=require('fs'),os=require('os'),path=require('path'),crypto=require('crypto'),assert=require('node:assert/strict');
+          const root=fs.mkdtempSync(path.join(os.tmpdir(),'sam-batch-host-'));
+          const d=path.join(root,'docs'),l=path.join(root,'lib');fs.mkdirSync(d);fs.mkdirSync(l);
+          const fm={documentsDirectory:()=>d,libraryDirectory:()=>l,joinPath:path.join,fileExists:fs.existsSync,createDirectory:p=>fs.mkdirSync(p),isDirectory:p=>fs.statSync(p).isDirectory(),fileSize:p=>fs.statSync(p).size,readString:p=>fs.readFileSync(p,'utf8'),writeString:(p,s)=>fs.writeFileSync(p,s),listContents:fs.readdirSync,copy:(a,b)=>fs.copyFileSync(a,b,fs.constants.COPYFILE_EXCL)};
+          const loader=fs.readFileSync('built/fixed-SAM.js','utf8'),code=fs.readFileSync('built/module.js','utf8'),meta=JSON.parse(fs.readFileSync('built/module-manifest.json'));
+          assert.equal(meta.version,2);assert.equal(meta.bytes,Buffer.byteLength(code));assert.equal(meta.sha256,crypto.createHash('sha256').update(code).digest('hex'));assert.ok(!code.includes('wake-v2'));assert.ok(!code.includes('test-update-assist'));assert.ok(!code.includes('原平台集中驗收'));
+          const menus=[],texts=[];let choices=[0,-1],completions=0,requests=0,offline=false,clipboard=null;
+          class Alert{constructor(){this.actions=[]}addAction(s){this.actions.push(s)}addCancelAction(){}async presentAlert(){menus.push({title:this.title,actions:this.actions});return choices.shift()??-1}}
+          class ListWidget{addText(s){texts.push(s)}}
+          class Request{constructor(url){this.url=url}async load(){requests++;if(offline)throw Error('OFFLINE');this.response={statusCode:200,url:this.url};const f=this.url.endsWith('module-manifest.json')?'module-manifest.json':this.url.endsWith('module.js')?'module.js':null;assert.ok(f);return {getBytes:()=>Array.from(fs.readFileSync('built/'+f))}}}
+          const data=b=>({getBytes:()=>Array.from(b),toRawString:()=>Buffer.from(b).toString('utf8')});
+          const env={module:{filename:path.join(d,'SAM.js')},FileManager:{local:()=>fm,iCloud:()=>({...fm,documentsDirectory:()=>'/icloud'})},Data:{fromString:s=>data(Buffer.from(s)),fromBytes:b=>data(b)},UUID:{string:()=>crypto.randomBytes(16).toString('hex')},config:{runsInApp:true,runsInWidget:false},args:{queryParameters:{action:'update'}},Request,Alert,ListWidget,Timer:{schedule:(ms,_repeat,f)=>setTimeout(f,ms)},Script:{complete(){completions++},setWidget(){}},Pasteboard:{copyString:s=>clipboard=s},importModule(){throw Error('UNEXPECTED_IMPORT')},WebView:function(){},Safari:{},};
+          (async()=>{await compileModule(loader)(env);assert.equal(requests,2);assert.equal(completions,1);assert.deepEqual(menus.at(-1).actions,['開始整批驗收','讀回完整結果']);assert.equal(fs.readdirSync(d).length,0);const install=fs.readdirSync(path.join(l,'SAM-test-module-v1'));assert.equal(install.length,1);const stored=JSON.parse(fs.readFileSync(path.join(l,'SAM-test-module-v1',install[0],'manifest.json')));assert.equal(stored.version,2);offline=true;await compileModule(loader)({...env,config:{runsInApp:false,runsInWidget:true},args:{widgetParameter:'r6'}});assert.equal(requests,2);assert.equal(completions,2);assert.ok(texts.includes('SAM 整批驗收 v2'));assert.ok(texts.includes('無待參與批次'));assert.equal(fs.readdirSync(d).length,0);assert.equal(fs.readdirSync(l).length,1);choices=[0,1,0];await compileModule(loader)({...env,args:{queryParameters:{}}});assert.equal(completions,3);assert.equal(JSON.parse(clipboard).status,'NO_BATCH');assert.equal(requests,2);console.log('PASS exact installed Loader v1 -> module v2; offline Widget and compact batch menu, no idle diagnostic writes')})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>fs.rmSync(root,{recursive:true,force:true}))
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l11-batch-module-v2
+          path: |
+            src/l11-successor/built/module.js
+            src/l11-successor/built/module-manifest.json
+          if-no-files-found: error
