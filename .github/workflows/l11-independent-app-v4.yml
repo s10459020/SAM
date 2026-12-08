@@ -1,0 +1,60 @@
+name: L11 independent MoneyWidget module v4 validation
+on:
+  push:
+    branches: [experiment/l11-independent-app-v4]
+    paths: ['src/l11-product-test/**', '.github/workflows/l11-independent-app-v4.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/experiment/l11-independent-app-v4'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Reproduce installed fixed Loader
+        working-directory: src/l11-successor
+        run: |
+          set -euo pipefail
+          python build-native.py e218a6d1469e5b8d385a1812e520a9e293f424e4
+          python build-fixed-test.py e218a6d1469e5b8d385a1812e520a9e293f424e4
+          echo 'e902b6dfc1e4031685605ef80f2d7a56a548530c5f63156561c285716743dbd5  built/fixed-SAM.js' | sha256sum -c
+      - name: Reproduce exact published v3 with original sources
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/v3-tree /tmp/v3
+          git archive cd703fcf578752bd3649517b0c6f5441a6403c58 src/l11-product-test | tar -xf - -C /tmp/v3-tree
+          cd /tmp/v3-tree/src/l11-product-test
+          python build-deploy.py cd703fcf578752bd3649517b0c6f5441a6403c58
+          echo 'f959b6dea702855746cee33466ab4aecb1f679f9190644017a99aa167080661f  built/module.js' | sha256sum -c
+          cp built/{module.js,module-manifest.json,app.js,manager.js} /tmp/v3/
+          node native-test-host.test.js
+      - name: Reproducible v4 and independent entry, unchanged product packages
+        working-directory: src/l11-product-test
+        run: |
+          set -euo pipefail
+          python build-independent.py "$GITHUB_SHA"
+          sha256sum built/*.js built/*.json >/tmp/v4.sha
+          python build-independent.py "$GITHUB_SHA"
+          sha256sum -c /tmp/v4.sha
+          echo '2e1c68417cb6debb6ba7e4157b802eb994fee879c26bda8dd73102dbd6bf980c  built/MoneyWidget.js' | sha256sum -c
+          cmp built/app.js /tmp/v3/app.js
+          cmp built/manager.js /tmp/v3/manager.js
+          node independent-entry.test.js
+          node independent-product.test.js /tmp/v3 ../l11-successor/fixed-test-loader.js ../l11-successor/built/fixed-SAM.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l11-independent-app-module-v4
+          path: |
+            src/l11-product-test/built/module.js
+            src/l11-product-test/built/module-manifest.json
+          if-no-files-found: error
