@@ -1,0 +1,52 @@
+name: SAM independent Reset and clean install validation
+on:
+  push:
+    branches: [fix/l11-clean-install-v6]
+    paths: ['src/l11-product-test/**', '.github/workflows/l11-clean-install-v6.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/fix/l11-clean-install-v6'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Verify Reset and actual fresh install using KB contract
+        working-directory: src/l11-product-test
+        run: |
+          set -euo pipefail
+          python build-clean-v6.py "$GITHUB_SHA"
+          python build-reset.py
+          sha256sum built/*.js built/*.json built/reset.html > /tmp/sam-clean.sha
+          python build-clean-v6.py "$GITHUB_SHA"
+          python build-reset.py
+          sha256sum -c /tmp/sam-clean.sha
+          echo '2e1c68417cb6debb6ba7e4157b802eb994fee879c26bda8dd73102dbd6bf980c  built/MoneyWidget.js' | sha256sum -c
+          echo '31c9a28e9b4eb1c1610eea2d0973615877f01fb1d28f10ec402d1b474de69d7f  built/manager.js' | sha256sum -c
+          echo 'e746657660e9cdf94a1d402120ce335374b346009027fb507a9bff5aa95a5267  built/app.js' | sha256sum -c
+          echo 'c23de441b53949bbd4f403a5b226475a90cba8d758077a41005b28ceba8b2c7a  built/SAM-Reset.js' | sha256sum -c
+          node --input-type=module --check < built/SAM-Reset.js
+          node reset.test.js
+          node independent-entry.test.js
+          node clean-install.test.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l11-clean-install-v6
+          path: |
+            src/l11-product-test/built/module.js
+            src/l11-product-test/built/module-manifest.json
+            src/l11-product-test/built/fixed-SAM.js
+            src/l11-product-test/built/fixed-SAM.manifest.json
+            src/l11-product-test/built/SAM-Reset.js
+            src/l11-product-test/built/reset.html
+            src/l11-product-test/built/reset-manifest.json
+          if-no-files-found: error
