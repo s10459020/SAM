@@ -1,4 +1,4 @@
-name: L11 acceptance installation page candidate
+name: L11 assisted Test installation page candidate
 on:
   push:
     branches: [feature/l11-acceptance-publication]
@@ -9,65 +9,87 @@ jobs:
   prepare:
     if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/feature/l11-acceptance-publication'
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 8
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: s10459020/SAM
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '9571a1aa0d60eb8b4a545e459987a2e64790ea5a'
+          ref: 'f85eb310f4369ecf1dc4484ef02d2a0b81de5fa4'
           path: pages
-      - uses: actions/download-artifact@v4
-        with:
-          name: l11-install-acceptance
-          run-id: 47976386046
-          repository: s10459020/SAM
-          github-token: ${{ github.token }}
-          path: acceptance
-      - name: Verify exact artifact and prepare Pages candidate
+      - name: Verify completed CI and download exact artifact
         shell: bash
         run: |
           set -euo pipefail
-          test "$(gh api repos/$GH_REPO/actions/runs/47976386046 --jq '.head_sha+" "+.conclusion')" = '931b31b534b3cb2f05a32e91cb31ffd78cbd25a3 success'
-          test "$(gh api repos/$GH_REPO/actions/artifacts/16129964841 --jq '.workflow_run.id')" = '47976386046'
+          test "$(gh api repos/$GH_REPO/actions/runs/47978818703 --jq '.head_sha+" "+.conclusion')" = '246e54a2e64e283c3c8da0754e906617e821a6fe success'
+          gh api repos/$GH_REPO/actions/runs/47978818703/artifacts > /tmp/artifacts.json
+          python - <<'PY'
+          import json
+          a=[x for x in json.load(open('/tmp/artifacts.json'))['artifacts'] if x['name']=='l11-install-acceptance' and not x['expired']]
+          assert len(a)==1 and a[0]['digest'].startswith('sha256:')
+          open('/tmp/artifact-id','w').write(str(a[0]['id']))
+          open('/tmp/artifact-hash','w').write(a[0]['digest'][7:])
+          PY
+          gh api "repos/$GH_REPO/actions/artifacts/$(cat /tmp/artifact-id)/zip" > /tmp/acceptance.zip
+          printf '%s  %s\n' "$(cat /tmp/artifact-hash)" /tmp/acceptance.zip | sha256sum -c
+          mkdir acceptance
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          with ZipFile('/tmp/acceptance.zip') as z:
+              assert sorted(z.namelist())==['SAM-acceptance.js','SAM-acceptance.manifest.json']
+              for name in z.namelist(): Path('acceptance',name).write_bytes(z.read(name))
+          PY
+      - name: Prepare exact candidate and verify page controls
+        shell: bash
+        run: |
+          set -euo pipefail
           cd pages
-          test "$(git rev-parse HEAD)" = '9571a1aa0d60eb8b4a545e459987a2e64790ea5a'
-          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = '9571a1aa0d60eb8b4a545e459987a2e64790ea5a'
-          test -z "$(git ls-remote origin refs/heads/feature/l11-shared-storage-pages)"
+          test "$(git rev-parse HEAD)" = 'f85eb310f4369ecf1dc4484ef02d2a0b81de5fa4'
+          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = 'f85eb310f4369ecf1dc4484ef02d2a0b81de5fa4'
+          test -z "$(git ls-remote origin refs/heads/feature/l11-install-assist-pages)"
           python - <<'PY'
           from pathlib import Path
-          import json,hashlib,base64,re
+          import json,hashlib,base64
           sha=lambda b:hashlib.sha256(b).hexdigest()
-          a=Path('../acceptance')
-          raw=(a/'SAM-acceptance.js').read_bytes()
-          mraw=(a/'SAM-acceptance.manifest.json').read_bytes()
-          m=json.loads(mraw)
-          assert m=={'schema':'sam-l11-acceptance/v1','scope':'synthetic-test-only','sourceCommit':'931b31b534b3cb2f05a32e91cb31ffd78cbd25a3','bytes':118261,'sha256':'340972aa94975aa4b609135182bb3a321efb4ca7f5b050537e60ef9b3b58fc81'}
-          assert len(raw)==m['bytes'] and sha(raw)==m['sha256']
-          p=Path('index.html');s=p.read_text()
-          assert sha(p.read_bytes())=='10a921b13adc5616f7c91ed9baa8692718b660fe7fbed5913ecf3a4c1daafed9'
-          old=Path('test/SAM.js').read_bytes()
-          oldm=json.loads(Path('test/manifest.json').read_bytes())
-          assert sha(old)==oldm['sha256']=='e37a51a20831b3492095744a01428b63d5f53b8384a7ef6ec228785d25c39dbe'
+          a=Path('../acceptance');raw=(a/'SAM-acceptance.js').read_bytes();mraw=(a/'SAM-acceptance.manifest.json').read_bytes();m=json.loads(mraw)
+          assert m=={'schema':'sam-l11-acceptance/v1','scope':'synthetic-test-only','sourceCommit':'246e54a2e64e283c3c8da0754e906617e821a6fe','bytes':len(raw),'sha256':sha(raw)}
+          p=Path('index.html');s=p.read_text();assert sha(p.read_bytes())=='4dd9375e021821616538d78f51d8d12d7232642baee231a924625d9f5d348836'
+          old=Path('test/SAM.js').read_bytes();oldm=json.loads(Path('test/manifest.json').read_bytes())
+          assert sha(old)==oldm['sha256']=='340972aa94975aa4b609135182bb3a321efb4ca7f5b050537e60ef9b3b58fc81'
           assert sha(Path('SAM.js').read_bytes())=='aab1e16a30bc7d355cacf19377b900b0b31ce92834cc97af7e31ff597fb9d56c'
           assert sha(Path('loader-manifest.json').read_bytes())=='393756f934d0dd0c6467fd3f486882a6380f1b8317edc25cb5f8b5f2a76588aa'
-          oldpair='const expected='+json.dumps(oldm,separators=(',',':'))+',encoded="'+base64.b64encode(old).decode()+'"'
-          newpair='const expected='+json.dumps(m,separators=(',',':'))+',encoded="'+base64.b64encode(raw).decode()+'"'
-          assert s.count(oldpair)==1
-          s=s.replace(oldpair,newpair)
-          s=s.replace('<h2>集中驗收 Test</h2>','<h2>共用儲存集中驗收 Test</h2>')
-          s=s.replace('完成驗收後如需返回原有 SAM，使用下方原版安裝入口。','執行 SAM 後選擇共用儲存探驗，建立挑戰碼並填入暫時 SAM Widget 的參數。核對回應後複製完整結果。原平台集中驗收仍可選擇。返回 ABI 2 使用下方原版安裝入口。')
+          def replace(old,new):
+              global s
+              assert s.count(old)==1,old[:100]
+              s=s.replace(old,new)
+          replace('const expected='+json.dumps(oldm,separators=(',',':'))+',encoded="'+base64.b64encode(old).decode()+'"','const expected='+json.dumps(m,separators=(',',':'))+',encoded="'+base64.b64encode(raw).decode()+'"')
+          replace('<button id="l11copy" disabled>一鍵複製 SAM.js（集中驗收）</button>','<button id="l11copy" disabled>複製並開啟 SAM 編輯器</button><p><a href="https://open.scriptable.app/open/SAM">直接開啟 SAM 編輯器</a> · <a href="https://open.scriptable.app/run/SAM">執行 SAM</a></p>')
+          replace('status.textContent="已複製完整 SAM.js。"','status.textContent="已複製完整 SAM.js；若未跳轉，請使用上方開啟編輯器連結。";try{window.location.href="scriptable:///open/SAM"}catch(e){}')
           assert base64.b64decode(s.split('encoded="')[-1].split('"')[0])==raw
           assert base64.b64decode(s.split('},encoded="')[1].split('"')[0])==Path('SAM.js').read_bytes()
-          p.write_text(s)
-          Path('test/SAM.js').write_bytes(raw)
-          Path('test/manifest.json').write_bytes(mraw)
-          print('PASS exact installer and preserved ABI2 rollback')
+          p.write_text(s);Path('test/SAM.js').write_bytes(raw);Path('test/manifest.json').write_bytes(mraw)
+          Path('/tmp/assist-page.js').write_text(s.rsplit('<script>',1)[1].split('</script>')[0])
           PY
+          node --check /tmp/assist-page.js
+          node --input-type=commonjs <<'JS'
+          const fs=require('fs'),vm=require('vm'),assert=require('assert/strict'),crypto=require('crypto');
+          const src=fs.readFileSync('/tmp/assist-page.js','utf8'),raw=fs.readFileSync('test/SAM.js','utf8');
+          async function run(fail){
+            let handler,copied=null;const area={focus(){},select(){}},button={disabled:true,addEventListener:(n,f)=>handler=f},status={},download={},window={location:{href:'unchanged'}};
+            const ids={l11copy:button,l11status:status,l11code:area,l11download:download};
+            vm.runInNewContext(src,{document:{getElementById:id=>ids[id]},atob,TextDecoder,TextEncoder,crypto:crypto.webcrypto,navigator:{clipboard:{writeText:async s=>{if(fail)throw Error('DENIED');copied=s}}},window});
+            for(let i=0;i<100&&button.disabled;i++)await new Promise(r=>setTimeout(r,10));
+            assert.equal(button.disabled,false);await handler();
+            if(fail){assert.equal(window.location.href,'unchanged');assert.equal(area.value,raw);assert.equal(area.hidden,false);assert.equal(copied,null)}
+            else{assert.equal(copied,raw);assert.equal(window.location.href,'scriptable:///open/SAM')}
+          }
+          (async()=>{await run(false);await run(true);console.log('PASS verified copy/navigation and clipboard denied fallback')})().catch(e=>{console.error(e);process.exitCode=1})
+          JS
           sha256sum SAM.js loader-manifest.json index.html test/SAM.js test/manifest.json
           git add index.html test/SAM.js test/manifest.json
           test "$(git diff --cached --name-only | sort | tr '\n' ' ')" = 'index.html test/SAM.js test/manifest.json '
-          git -c user.name='SAM acceptance build' -c user.email='actions@users.noreply.github.com' commit -m 'Expose shared storage synthetic Test installer'
-          git push origin HEAD:refs/heads/feature/l11-shared-storage-pages
+          git -c user.name='SAM acceptance build' -c user.email='actions@users.noreply.github.com' commit -m 'Expose assisted Test updater and direct SAM editor links'
+          git push origin HEAD:refs/heads/feature/l11-install-assist-pages
           echo "PAGES_CANDIDATE=$(git rev-parse HEAD)"
