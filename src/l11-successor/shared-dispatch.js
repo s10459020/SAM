@@ -8,6 +8,8 @@ async function dispatch(env,{legacy,probe,hash,update,currentCommit}){
  if(config.runsInWidget){if(args?.widgetParameter)return probe({...env,hash});return legacy(env)}
  // Legacy automated harnesses have no Scriptable args. Native always supplies args.
  if(args==null)return legacy(env);
+ const action=args.queryParameters?.action;
+ if(action!==undefined){if(action!=='update'||typeof update!=='function'||config.runsInApp!==true)throw Error('UPDATE_ROUTE_UNAVAILABLE');return update(env,hash,currentCommit)}
  const a=new Alert();a.title='SAM 集中驗收';a.message='選擇隔離測試；不修改正式財務資料。';a.addAction('共用儲存探驗');a.addAction('原平台集中驗收');if(update)a.addAction('檢查 Test 更新');a.addCancelAction('離開');const choice=await a.presentAlert();
  if(choice===0)return probe({...env,hash});if(choice===1)return legacy(env);if(choice===2&&update)return update(env,hash,currentCommit);
 }

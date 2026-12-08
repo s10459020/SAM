@@ -20,7 +20,6 @@ async function assist(env,hash,currentCommit){
  if(x.status==='CURRENT'){await ask('SAM Test','目前已是發布版本。',['完成']);return 'CURRENT'}
  if(await ask('SAM Test 更新','固定來源 '+x.manifest.sourceCommit.slice(0,12)+'；完整性已驗證。只複製程式，不自動覆寫。',['複製並開啟 SAM 編輯器'],'取消')!==0)return 'CANCELLED';
  Pasteboard.copyString(x.code);
- await ask('已複製','接下來開啟 SAM 編輯器，全選並貼上。若無法跳轉，可手動開啟。',['開啟編輯器']);
  try{Safari.open(EDITOR)}catch(e){await ask('已複製','請手動開啟 SAM 編輯器，全選並貼上。',['完成'])}
  return 'COPIED';
 }
