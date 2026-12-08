@@ -1,0 +1,68 @@
+{
+  "schema": "sam-component-index/v1",
+  "checkedAt": "2026-12-08T22:44:17.188Z",
+  "registrySha256": "1501c91cfc87c1419e2c2467638cb567db4850a0f2872de42749ed2d222f6aa2",
+  "entries": [
+    {
+      "componentId": "website",
+      "channel": "official",
+      "status": "unverified",
+      "reason": "fetch failed"
+    },
+    {
+      "componentId": "website",
+      "channel": "test",
+      "status": "unverified",
+      "reason": "fetch failed"
+    },
+    {
+      "componentId": "bootstrap",
+      "channel": "official",
+      "status": "unverified",
+      "reason": "fetch failed"
+    },
+    {
+      "componentId": "bootstrap",
+      "channel": "test",
+      "status": "unverified",
+      "reason": "fetch failed"
+    },
+    {
+      "componentId": "installer",
+      "channel": "official",
+      "status": "unverified",
+      "reason": "fetch failed"
+    },
+    {
+      "componentId": "installer",
+      "channel": "test",
+      "status": "unverified",
+      "reason": "fetch failed"
+    },
+    {
+      "componentId": "sam",
+      "channel": "official",
+      "status": "unverified",
+      "reason": "fetch failed"
+    },
+    {
+      "componentId": "sam",
+      "channel": "test",
+      "status": "unverified",
+      "reason": "fetch failed"
+    },
+    {
+      "componentId": "moneywidget",
+      "channel": "official",
+      "status": "unverified",
+      "reason": "fetch failed"
+    },
+    {
+      "componentId": "moneywidget",
+      "channel": "test",
+      "status": "unverified",
+      "reason": "fetch failed"
+    }
+  ],
+  "identities": {}
+}
