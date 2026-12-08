@@ -26,9 +26,9 @@ jobs:
         run: |
           set -o pipefail
           node tests/r5-deployment.cjs | tee /tmp/r5-deploy.log
-          grep -F '14/14 expected outcomes' /tmp/r5-deploy.log
+          grep -F '20/20 expected outcomes' /tmp/r5-deploy.log
           node tests/core-integration.cjs | tee /tmp/r5-core.log
-          grep -F '12/12 passed' /tmp/r5-core.log
+          grep -F '16/16 passed' /tmp/r5-core.log
           node tests/release-integration.cjs | tee /tmp/r5-release.log
           grep -F '3/3 passed' /tmp/r5-release.log
       - name: Stage fixed-commit fixture manifests (no publication)
