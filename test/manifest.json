@@ -1,7 +1,7 @@
 {
   "schema": "sam-l11-acceptance/v1",
   "scope": "synthetic-test-only",
-  "sourceCommit": "f50ed54051139dc2f37efa09b5b1daf9ca094431",
-  "bytes": 164119,
-  "sha256": "d4557fca20618eccc277a0d7ff95ae86119fe3343d5186846db7d328c663dc3f"
+  "sourceCommit": "8ab30d29ffac790a7616a3a3c18f6e5792be685b",
+  "bytes": 108843,
+  "sha256": "0369cf67f6523b3c530e83af2340df4efd6690d15b0c8d83204e9d503e7d4ec3"
 }
