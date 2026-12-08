@@ -16,7 +16,10 @@ function deployment({io,other,hash=sha256,compile,channel}){
  function deploy(a,t,b,{confirmed=false,repairObserved=undefined}={}){if(!confirmed)return 'CANCELLED';return guarded(()=>{
   need(owned(t,a)&&t.channel===channel&&version(t.version)&&b.length>0&&b.length<=262144&&b.length===t.script?.bytes&&hex(t.script?.sha256)&&digest(b)===t.script.sha256,'NEW_PACKAGE');const code=io.decode(b);need(digest(io.encode(code))===digest(b),'SCRIPT_ENCODING');compile(code);
   const p=check(a),backup=p+'.backup',stage=p+'.stage',receipt=p+'.receipt',intent=p+'.intent',next=digest(b),prior=json(receipt),old=read(p),observed=digest(old),pending=json(intent);
-  if(io.exists(receipt)){need(owned(prior,a)&&version(prior.version)&&hex(prior.script?.sha256),'RECEIPT_UNKNOWN');need(prior.channel===channel,'CHANNEL_CONFLICT');need(cmp(t.version,prior.version)>=0,'DOWNGRADE');if(prior.version===t.version)need(eq(prior,t),'REMOTE_DRIFT')}
+  if(io.exists(receipt)){
+   if(prior===null){need(channel==='test'&&validIntent(pending,a)&&eq(pending.target,t)&&observed===next&&(pending.old===null?!io.exists(backup):digest(read(backup))===pending.old),'RECEIPT_UNKNOWN')}
+   else{need(owned(prior,a)&&version(prior.version)&&hex(prior.script?.sha256),'RECEIPT_UNKNOWN');need(prior.channel===channel,'CHANNEL_CONFLICT');need(cmp(t.version,prior.version)>=0,'DOWNGRADE');if(prior.version===t.version)need(eq(prior,t),'REMOTE_DRIFT')}
+  }
   let retained=observed;
   if(io.exists(intent)){
    need(validIntent(pending,a),'INTENT_UNKNOWN');need(eq(pending.target,t)&&pending.next===next,'RECOVERY_TARGET');retained=pending.old;
