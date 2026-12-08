@@ -18,8 +18,20 @@ with sync_playwright() as pw:
   const enc=s=>Array.from(new TextEncoder().encode(s)),dec=b=>new TextDecoder().decode(Uint8Array.from(b));
   const Data={fromString:s=>({getBytes:()=>enc(s)}),fromBytes:b=>({getBytes:()=>b,toRawString:()=>dec(b)})};
   const files=new Map([['/local/SAM.js',enc(script)]]),dirs=new Set(['/local','/tmp','/icloud']),writes=[];
-  const fs=root=>({documentsDirectory:()=>root,temporaryDirectory:()=>'/tmp',joinPath:(a,b)=>a+'/'+b,fileExists:p=>files.has(p)||dirs.has(p),isDirectory:p=>dirs.has(p),fileSize:p=>files.get(p).length,read:p=>Data.fromBytes(files.get(p)),readString:p=>dec(files.get(p)),listContents:p=>[...files.keys(),...dirs].filter(x=>x.startsWith(p+'/')&&!x.slice(p.length+1).includes('/')).map(x=>x.slice(p.length+1)),write:(p,d)=>{must(p.startsWith('/tmp/SAM-L11-load-'),'NON_TEMP_WRITE');writes.push(p);files.set(p,d.getBytes())},remove:p=>{must(p.startsWith('/tmp/SAM-L11-load-'),'NON_TEMP_REMOVE');files.delete(p)}});
+  const fs=root=>({documentsDirectory:()=>root,temporaryDirectory:()=>'/tmp',joinPath:(a,b)=>a+'/'+b,fileExists:p=>files.has(p)||dirs.has(p),isDirectory:p=>dirs.has(p),fileSize:p=>files.get(p).length,read:p=>{must(!p.includes('/data/'),'LEGACY_PAYLOAD_READ');return Data.fromBytes(files.get(p))},readString:p=>{must(!p.includes('/data/'),'LEGACY_PAYLOAD_READ');return dec(files.get(p))},listContents:p=>[...files.keys(),...dirs].filter(x=>x.startsWith(p+'/')&&!x.slice(p.length+1).includes('/')).map(x=>x.slice(p.length+1)),write:(p,d)=>{must(p.startsWith('/tmp/SAM-L11-load-'),'NON_TEMP_WRITE');writes.push(p);files.set(p,d.getBytes())},remove:p=>{must(p.startsWith('/tmp/SAM-L11-load-'),'NON_TEMP_REMOVE');files.delete(p)}});
   const FileManager={local:()=>fs('/local'),iCloud:()=>fs('/icloud')};
+  // Non-empty synthetic old data. Reading the data payload must never happen.
+  const put=(p,s)=>files.set(p,enc(s)),canon=x=>x===null||typeof x!=='object'?JSON.stringify(x):Array.isArray(x)?'['+x.map(canon).join(',')+']':'{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+canon(x[k])).join(',')+'}';
+  const sha=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',Uint8Array.from(b)))).map(x=>x.toString(16).padStart(2,'0')).join('');
+  const md='/local/SAM-L3-loader-v2/test',slot='/local/SAM-R2/test/apps/moneywidget';
+  for(const d of ['/local/SAM-L3-loader-v2',md,'/local/SAM-R2','/local/SAM-R2/test','/local/SAM-R2/test/apps',slot,slot+'/data'])dirs.add(d);
+  const old='legacy synthetic program',h=await sha(enc(old)),program='manager-0.3.7-'+h+'-'+'a'.repeat(32)+'.js';
+  put(md+'/'+program,old);const target={channel:'test',version:'0.3.7',asset:{bytes:enc(old).length,sha256:h}};
+  const body={schema:'sam-loader-confirmed/v2',owner:{path:'/local/SAM.js',storage:'local',channel:'test'},epoch:3,confirmed:{target,program},pending:null,cleanup:null};
+  put(md+'/current.json',canon({...body,checksum:await sha(enc(canon(body)))}));
+  put('/local/SAM-R2/l3-owner.json',JSON.stringify({schema:'sam-l3-app-root/v1'}));put(slot+'/owner.json',JSON.stringify({schema:'sam-r2-owner/v1',channel:'test',appId:'moneywidget'}));
+  put(slot+'/installed.json',JSON.stringify({...target,version:'0.1.1'}));put(slot+'/program.js',old);put(slot+'/data/private-sentinel','DO_NOT_READ_OR_MIGRATE');
+  const legacyBefore=JSON.stringify([...files].filter(([k])=>k.startsWith('/local/')));
   const Timer={schedule:(ms,repeat,fn)=>{must(!repeat,'REPEAT');const t=setTimeout(fn,ms);return {invalidate:()=>clearTimeout(t)}}};
   const UUID={string:()=>crypto.randomUUID()},Request=class{constructor(){throw Error('NO_NETWORK')}};
   const schedule=(ms,fn)=>{const t=setTimeout(fn,ms);return ()=>clearTimeout(t)};
@@ -57,7 +69,7 @@ with sync_playwright() as pw:
   await execute(false);const second=copied[1];must(second.result==='PASS_IN_THIS_PROCESS'&&second.observations.prior.run===first.run&&second.observations.prior.phase==='durable','REOPEN_DATA');
   must(second.observations.managerUpdate==='EXISTING_NO_NEW_UPDATE_TEST','REPEAT_CLAIM');
   must(!alerts.length&&writes.length>0&&[...files.keys()].every(p=>!p.startsWith('/tmp/'))&&complete===4,'ENTRY_CLEANUP');
-  must(first.legacy.eligibleForDataMigration===false&&first.observations.legacyUnchanged,'MIGRATION_GATE');
+  must(first.legacy.eligibleForDataMigration===false&&first.observations.legacyUnchanged&&first.legacy.manager.confirmed.version==='0.3.7'&&first.legacy.app.installed.version==='0.1.1'&&first.legacy.app.dataDirectoryPresent&&first.legacy.status==='READ_ONLY_PREFLIGHT','MIGRATION_GATE');must(legacyBefore===JSON.stringify([...files].filter(([k])=>k.startsWith('/local/'))),'LEGACY_BYTES_CHANGED');
   return {first:first.checks.length,second:second.checks.length,widget:widget.at(-1),temporaryImports:writes.length};
  }''',{'script':script,'bundle':bundle})
  assert result['first']==10 and result['second']==10,result

@@ -12,7 +12,7 @@ async function main({entry,packages,WebView,Timer,Request,Data,FileManager,UUID,
  let report;
  try{const r=await newRPC(),a=make(r),b=make(await newRPC());const loadProgram=makeLoader({fm,Data,nonce,importModule,readProgram:a.readProgram});report=await runBatch({platform:a,other:b,loadProgram,packages,nonce,rawRPC:await newRPC(),inventory:()=>legacyInventory({fm,entry,storage:pairs[0][1],hash:net.hash,encode:net.encodeText}),witness:async s=>!!await ui.acceptanceFrame('SAM '+s.identity.version,'確認版本介面就緒')})}catch(e){report={suite:'L11-install-acceptance-v1',result:'UNQUALIFIED',error:String(e.message||e)}}
  const msg=report.result+'\n'+(report.checks??[]).map(x=>x.status+' '+x.label+(x.error?'：'+x.error:'')).join('\n')+(report.observations?.durable?'\n可關閉並重新開啟，或核對 SAM Widget。':'');
- while(ui.isOpen()){const frame=await ui.acceptanceFrame('集中驗收結果',msg,[['copy','一鍵複製完整結果']]);if(await ui.acceptanceChoose(frame)!=='copy')break;Pasteboard.copyString(JSON.stringify(report,null,2));await ui.acceptanceFrame('已複製',msg,[['copy','再次複製']]);}
+ let copied=false;while(ui.isOpen()){const frame=await ui.acceptanceFrame(copied?'已複製':'集中驗收結果',msg,[['copy',copied?'再次複製':'一鍵複製完整結果']]);if(await ui.acceptanceChoose(frame)!=='copy')break;Pasteboard.copyString(JSON.stringify(report,null,2));copied=true}
  }finally{await ui.finish()}
 }
 module.exports={main};
