@@ -1,0 +1,21 @@
+name: R5 Reset v2 candidate verification
+on:
+  push:
+    branches: [feature/r5-reset-v2]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reproduce Reset and run scoped deletion regressions
+        working-directory: engineering/r5-reset-v2
+        run: |
+          set -euo pipefail
+          sha256sum SAM-Reset.js reset.html manifest.json > /tmp/reset.sha
+          python3 build.py
+          sha256sum -c /tmp/reset.sha
+          node --input-type=module --check < SAM-Reset.js
+          node reset.test.cjs | tee /tmp/reset.log
+          grep -Fx '15/15 PASS' /tmp/reset.log

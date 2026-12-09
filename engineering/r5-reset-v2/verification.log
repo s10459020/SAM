@@ -1,0 +1,16 @@
+PASS full R5 reinstall removes scripts, all four sidecars, catalog, transition, isolated and owned ledger
+PASS legacy reserved synthetic scopes and R4 scripts removed
+PASS unknown legacy data and ordinary scripts preserved, explicit qualified readiness
+PASS unknown owner or unknown nested file in current ledger blocks all deletion
+PASS empty interrupted current synthetic root removable
+PASS unknown nested isolated or transition file preserved
+PASS case variant same name blocks deletion
+PASS wrong type blocks current script or ledger root
+PASS same-size script modification after preview detected
+PASS new descendant after preview detected
+PASS scan unavailable or oversized stops before delete
+PASS first failure stops later deletion and reports remaining
+PASS remove not confirmed is failure
+PASS wrong confirmation, cancellation, widget rejection do not remove
+PASS exact RESET confirmation and result copy
+15/15 PASS
