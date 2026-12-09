@@ -1,0 +1,6 @@
+{
+  "version": "3.0.0",
+  "scope": "all accessible Scriptable filesystem contents except running script",
+  "bytes": 5150,
+  "sha256": "cc5aa45027a07c25728ec3c255d02c1753bf9c99baf5da917657218b867481dd"
+}
