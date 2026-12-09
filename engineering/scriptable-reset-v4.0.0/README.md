@@ -1,0 +1,2 @@
+# Scriptable Reset 4.0.0
+One-shot arbitrary-name reset. Explicit destructive confirmation; accessible local/iCloud files cleared, then self removed only after successful readback, then installation homepage opened. Failure keeps self where possible. No migration, no browser bridge. 7/7 fixture cases passed. Bytes 6784, SHA-256 926ea224a9cea1e1c660626a5ad91b88030d8006336cef90bd565114c5ade3c7. Native iOS remains pending.
