@@ -1,7 +1,7 @@
 """One bounded product Test publication. Run only on explicit develop release workflow.
 Never overwrite existing immutable assets, use Official, or modify Pages.
 """
-import argparse, hashlib, json, os, pathlib, subprocess, urllib.request, urllib.parse, re
+import argparse, hashlib, json, os, pathlib, subprocess, urllib.request, urllib.parse, urllib.error, re
 P=pathlib.Path
 q=argparse.ArgumentParser();q.add_argument('--repo',required=True);q.add_argument('--commit',required=True);q.add_argument('--dir',required=True,type=P);q.add_argument('--tag',required=True);a=q.parse_args()
 repo=a.repo;sha=a.commit;tag=a.tag;d=a.dir
@@ -60,8 +60,13 @@ class Redirect(urllib.request.HTTPRedirectHandler):
 opener=urllib.request.build_opener(Redirect())
 def get(url,max_bytes,accept='application/json'):
  req=urllib.request.Request(url,headers={'User-Agent':'SAM-R5-Test-release-verification','Accept':accept,'Cache-Control':'no-cache'})
- with opener.open(req,timeout=25) as f:
-  assert f.status==200;data=f.read(max_bytes+1);assert 0<len(data)<=max_bytes;return data
+ try:
+  with opener.open(req,timeout=25) as f:
+   assert f.status==200;data=f.read(max_bytes+1);assert 0<len(data)<=max_bytes;return data
+ except urllib.error.HTTPError as e:
+  if e.code!=403 or e.headers.get('X-RateLimit-Remaining')!='0' or urllib.parse.urlparse(url).hostname!='api.github.com' or accept!='application/json':raise
+  print('PUBLIC_METADATA_RATE_LIMIT: authenticated metadata fallback',url,flush=True)
+  data=subprocess.check_output(['gh','api',url.removeprefix('https://api.github.com/')]);assert 0<len(data)<=max_bytes;return data
 public='https://api.github.com/'+api
 r=json.loads(get(public+'/releases/'+str(rid),1048576));assert r['draft'] is False and r['published_at'];assets=check_meta(r)
 ref=json.loads(get(public+'/git/ref/tags/'+tag,8192));assert ref['ref']=='refs/tags/'+tag and ref['object']['type']=='commit' and ref['object']['sha']==sha
