@@ -16,10 +16,10 @@ jobs:
         working-directory: engineering/r5-isolated
         run: |
           set -euo pipefail
-          echo 'd7b2d737e3f89768a37cd6ab1c9ad4de3af2a5d30276eb890f23cc5fd5cdf1b4  acceptance.js' | sha256sum -c -
+          echo 'b8e201b60c4d500d9f5ee4f449e72c01cfc6814aef7f4810968e63b4369e512c  acceptance.js' | sha256sum -c -
           node test.cjs | tee /tmp/r5-isolation.log
           grep -F 'PASS native-like POSIX all tests' /tmp/r5-isolation.log
-          grep -F 'PASS native-like collision failure correctly reported' /tmp/r5-isolation.log
+          grep -F 'PASS native-like collision all tests' /tmp/r5-isolation.log
           grep -F 'PASS cancel no new root' /tmp/r5-isolation.log
       - name: Anonymous public Pages exact-byte verification
         run: |
@@ -28,7 +28,7 @@ jobs:
           base=https://s10459020.github.io/SAM
           ok=0
           for attempt in 1 2 3 4 5 6; do
-            if curl --fail --silent --show-error --max-time 15 --proto '=https' -H 'Cache-Control: no-cache' "$base/test/module-manifest.json" -o /tmp/sam-public/module-manifest.json && echo 'aca1d22622823b24ec594beb89f8cf223e40cd56a65443455e2d86d7e91761e7  /tmp/sam-public/module-manifest.json' | sha256sum -c -; then
+            if curl --fail --silent --show-error --max-time 15 --proto '=https' -H 'Cache-Control: no-cache' "$base/test/module-manifest.json" -o /tmp/sam-public/module-manifest.json && echo '326496dec0e34dc462806bbb0eaf2b0abcc6e6b98098371d74205fc422d7c718  /tmp/sam-public/module-manifest.json' | sha256sum -c -; then
               ok=1
               break
             fi
@@ -41,8 +41,8 @@ jobs:
           curl --fail --silent --show-error --max-time 20 --proto '=https' -H 'Cache-Control: no-cache' "$base/maintenance/SAM-Reset.js" -o /tmp/sam-public/SAM-Reset.js
           cd /tmp/sam-public
           sha256sum -c <<'HASHES'
-          318357322c82c671fbf18416fa8f2187332957df3b23d1d21ee026b6ae786647  module.js
-          7a0099a497cddf9fc59b8ba19a41132354b4fa041e624b697867b58510461c23  index.html
+          4a2c33dbb80824089ebe54a5004ac8539f60347c0d3c53916b64ab936c2b27ca  module.js
+          61e5aaec76e6da3f287962e8ce42685529852b3d08d2615a03cf5bd1bed4d63c  index.html
           0369cf67f6523b3c530e83af2340df4efd6690d15b0c8d83204e9d503e7d4ec3  SAM.js
           c23de441b53949bbd4f403a5b226475a90cba8d758077a41005b28ceba8b2c7a  SAM-Reset.js
           HASHES
@@ -50,7 +50,7 @@ jobs:
           import json,hashlib,pathlib
           m=json.loads(pathlib.Path("module-manifest.json").read_bytes())
           b=pathlib.Path("module.js").read_bytes()
-          assert m["version"]==12 and m["scope"]=="synthetic-test-only" and m["bytes"]==len(b)==281831
+          assert m["version"]==13 and m["scope"]=="synthetic-test-only" and m["bytes"]==len(b)==283155
           assert m["sha256"]==hashlib.sha256(b).hexdigest()
           page=pathlib.Path("index.html").read_text()
           assert 'action=update&amp;r5=run' in page and 'action=update&amp;r4=install' in page
