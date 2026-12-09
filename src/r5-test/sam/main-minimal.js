@@ -47,7 +47,7 @@ async function manage(e,identity,makeRuntime=runtime,makeGui=gui){
  const {a,s,t}=actions.get(key);
  try{
  const repair=s.state==='pending'&&s.repairable;
- if(repair){const alert=new e.Alert();alert.title='恢復 '+a.name;alert.message='請先停止其他執行，確認使用已驗證候選恢復程式。';alert.addAction('確認恢復');alert.addCancelAction('取消');if(await alert.presentAlert()!==0)continue}
+ if(repair){const alert=new e.Alert();alert.title='恢復 '+a.name;alert.message='請先停止其他執行。以原發布版本恢復目前未確認的程式檔；保留原程式備份及帳本資料。';alert.addAction('確認恢復');alert.addCancelAction('取消');if(await alert.presentAlert()!==0)continue}
  if(!ui.open())return;
  await ui.frame({...data,busy:true,note:'正在'+(s.state==='absent'?'安裝':'更新')+' '+a.name+'…'});
  if(!ui.open())return;
