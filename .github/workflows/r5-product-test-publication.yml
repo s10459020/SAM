@@ -1,0 +1,36 @@
+name: R5 bounded synthetic Test product publication
+on:
+  push:
+    branches: [develop]
+    paths: ['.github/workflows/r5-product-test-publication.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify complete coherent R5 Test product
+        working-directory: src/r5-test
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash verify-candidate.sh "$GITHUB_SHA"
+  publish:
+    needs: verify
+    if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish immutable independently versioned Test only and verify anonymous downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 src/r5-test/stage-release.py --sam-version 0.4.0 --installer-version 1.0.0 --commit "$GITHUB_SHA" --out /tmp/r5-stage
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/sam --tag sam-scriptable-test-v0.4.0
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/installer --tag installer-component-test-v1.0.0

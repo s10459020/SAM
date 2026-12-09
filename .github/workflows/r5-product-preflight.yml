@@ -1,0 +1,19 @@
+name: R5 product Test admission preflight
+on:
+  push:
+    branches: [feature/r5-product-test]
+    paths: ['src/r5-test/**', '.github/workflows/r5-product-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 's10459020/SAM'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify complete coherent R5 Test product
+        working-directory: src/r5-test
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash verify-candidate.sh "$GITHUB_SHA"

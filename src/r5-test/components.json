@@ -1,0 +1,11 @@
+{
+  "schema": "sam-component-catalog/v1",
+  "website": "https://s10459020.github.io/SAM/",
+  "components": [
+    {"id":"website","name":"SAM Website","kind":"website","repo":"s10459020/SAM","repoId":1483096369,"contract":"sam-component-artifact/v1","asset":"SAM-Website.zip","channels":["official","test"],"entry":"https://s10459020.github.io/SAM/","managed":false},
+    {"id":"bootstrap","name":"SAM Bootstrap","kind":"bootstrap","repo":"s10459020/SAM","repoId":1483096369,"contract":"sam-component-artifact/v1","asset":"SAM-Bootstrap.js","channels":["official","test"],"entry":"https://s10459020.github.io/SAM/","managed":false},
+    {"id":"installer","name":"SAM Installer","kind":"installer","repo":"s10459020/SAM","repoId":1483096369,"contract":"sam-component-artifact/v1","asset":"Installer.js","installAs":"SAM.js","channels":["official","test"],"entry":"https://s10459020.github.io/SAM/","managed":false},
+    {"id":"sam","name":"SAM","kind":"manager","repo":"s10459020/SAM","repoId":1483096369,"contract":"scriptable-script/v1","asset":"SAM.js","channels":["official","test"],"entry":"https://s10459020.github.io/SAM/","managed":true},
+    {"id":"moneywidget","name":"MoneyWidget","kind":"app","repo":"s10459020/MoneyWidget","repoId":1481589629,"contract":"scriptable-script/v1","asset":"MoneyWidget.js","channels":["official","test"],"entry":"https://s10459020.github.io/SAM/","managed":true}
+  ]
+}
