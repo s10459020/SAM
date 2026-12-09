@@ -17,8 +17,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 30 'https://github.com/s10459020/MoneyWidget/releases/download/moneywidget-scriptable-test-v1.2.1/MoneyWidget.js' -o /tmp/MoneyWidget.js
-          echo 'c743255dd59814338c78e991f7e90fb2580df9878caf447a1218ce35e5794e82  /tmp/MoneyWidget.js' | sha256sum -c -
-          SAM_MW_ARTIFACT=/tmp/MoneyWidget.js bash verify-candidate.sh "$GITHUB_SHA" | tee /tmp/chain.log
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 30 'https://github.com/s10459020/MoneyWidget/releases/download/moneywidget-scriptable-test-v1.2.2/MoneyWidget.js' -o /tmp/MoneyWidget.js
+          echo 'd49963aaa8cf50100a65c3985d5907a2721569608204467d56fbb274ec60fc33  /tmp/MoneyWidget.js' | sha256sum -c -
+          SAM_TEST_NATIVE_HEADER=1 SAM_MW_ARTIFACT=/tmp/MoneyWidget.js bash verify-candidate.sh "$GITHUB_SHA" | tee /tmp/chain.log
           grep -F 'PASS FULL_CHAIN local actual MoneyWidget' /tmp/chain.log
           grep -F 'PASS FULL_CHAIN iCloud actual MoneyWidget' /tmp/chain.log
