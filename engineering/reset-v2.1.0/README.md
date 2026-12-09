@@ -1,0 +1,2 @@
+# SAM Reset 2.1.0
+Full project namespace reset (not all Scriptable storage). Preserve running Reset and unrelated names. Explicit preview and RESET required. Bounded inspect with digest and re-scan. 7 controlled fixture checks passed (namespace/invalid owner/nested files, changed target, added target, failure, oversized target, idempotence, cancellation). No iOS run. Keychain, WebView/IndexedDB and iOS settings not inspected. Bytes 8779, SHA-256 a3f66778fe381d9a45f3c36346984a22d195275eb0a650452ef21052d8fed2f0.
