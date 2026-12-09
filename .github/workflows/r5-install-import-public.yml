@@ -1,0 +1,40 @@
+name: R5 named installation package public verification
+on:
+  push:
+    branches: [feature/r5-install-import]
+    paths: ['.github/workflows/r5-install-import-public.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify actual anonymous service pages and preserved product assets
+        run: |
+          set -euo pipefail
+          d=$(mktemp -d)
+          mkdir -p "$d/maintenance" "$d/test"
+          cd "$d"
+          base=https://s10459020.github.io/SAM
+          ok=0
+          for i in 1 2 3 4 5 6; do
+            if curl --fail --silent --show-error --max-time 15 --proto '=https' -H 'Cache-Control: no-cache' "$base/index.html" -o index.html && echo '338220ab8b6a5ec6346f8edbf596f99fddf50c608e75f731eed81503c1ee8bfd  index.html' | sha256sum -c -; then ok=1; break; fi
+            if [ "$i" -lt 6 ]; then sleep 10; fi
+          done
+          test "$ok" = 1
+          for f in maintenance/reset.html maintenance/SAM-Reset.js catalog.json test/module.js components.json release-index.json; do
+            curl --fail --silent --show-error --max-time 20 --proto '=https' "$base/$f" -o "$f"
+          done
+          sha256sum -c <<'HASHES'
+          0aeda6ecde13822e10d5aca9437d48a4a548d2b1ffbcf24b4e71426a8439d150  maintenance/reset.html
+          bac56e124b417f2a04e0f4124b2b9f5b2c1907bb75c6c564e452d3620cedf914  maintenance/SAM-Reset.js
+          c81c5f6b060f91ad5fc56f46d50f721896d151ac0fda618e7912901838e08455  catalog.json
+          ae2000a6b8e4b7e032619d93d418f36216eba4d90050da1a875a94c78b67361b  test/module.js
+          HASHES
+          node "$GITHUB_WORKSPACE/src/r5-site/service-cards.test.cjs" "$d"
+          node "$GITHUB_WORKSPACE/src/r5-site/service-cards.cjs" "$d" "$d/rebuild"
+          cmp index.html rebuild/index.html
+          cmp maintenance/reset.html rebuild/maintenance/reset.html
+          echo 'PASS anonymous two-action services and import packages'
