@@ -11,8 +11,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
-      PAGES_BASE: f728bebbb0dbfca6bb9e55d704bf0e4f57139a89
-      CANDIDATE: feature/scriptable-reset-3.0.3-pages
+      PAGES_BASE: 154d6d6fc8bad9416eac0a3e99314b94e2baf6c5
+      CANDIDATE: feature/scriptable-reset-4.0.0-pages
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -25,10 +25,10 @@ jobs:
           test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = "$PAGES_BASE"
           test -z "$(git ls-remote origin refs/heads/$CANDIDATE)"
           git worktree add --detach /tmp/sam-pages "$PAGES_BASE"
-          node src/r5-site/build-site.cjs /tmp/sam-site /tmp/sam-pages 'engineering/scriptable-reset-v3.0.3/Scriptable Reset.js'
+          node src/r5-site/build-site.cjs /tmp/sam-site /tmp/sam-pages 'engineering/scriptable-reset-v4.0.0/Scriptable Reset.js'
           node src/r5-site/service-cards.test.cjs /tmp/sam-site
           node - <<'JS'
-          const assert=require('node:assert/strict'),i=require('/tmp/sam-site/release-index.json');for(const [id,v] of Object.entries({installer:'1.0.3',sam:'0.4.4',moneywidget:'1.5.0'})){const e=i.entries.find(e=>e.componentId===id&&e.channel==='test');assert.equal(e.status,'verified');assert.equal(e.target.version,v);console.log(id,v,e.target.artifact.sha256)}
+          const assert=require('node:assert/strict'),i=require('/tmp/sam-site/release-index.json');for(const [id,v] of Object.entries({installer:'1.0.4',sam:'0.4.4',moneywidget:'1.5.0'})){const e=i.entries.find(e=>e.componentId===id&&e.channel==='test');assert.equal(e.status,'verified');assert.equal(e.target.version,v);console.log(id,v,e.target.artifact.sha256)}
           JS
       - name: Stage exact installation files without changing live Pages
         run: |
@@ -38,7 +38,7 @@ jobs:
           cd /tmp/sam-pages
           git add -- "${files[@]}"
           sha256sum "${files[@]}"
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Synchronize verified latest Test releases and Scriptable Reset 3.0.3'
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Synchronize verified latest Test releases and Scriptable Reset 4.0.0'
           test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = "$PAGES_BASE"
           git push origin "HEAD:refs/heads/$CANDIDATE"
           echo "PAGES_CANDIDATE $(git rev-parse HEAD)"
