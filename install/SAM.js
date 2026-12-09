@@ -1,4 +1,4 @@
-const SAM_ENTRY_ID="a200ecd6fd30a9feeafae816ed8d6798f41a048ede993953705340df3e7840e2";
+const SAM_ENTRY_ID="1b2583f5000e102571925c1d77f84663ac02d0b25260acadffe474e1efbdcd8a";
 const modules={"./sha256":(module,exports,require)=>{
 'use strict';
 // SHA-256 over exact byte arrays, no Node dependency.
@@ -28,9 +28,18 @@ function source(transport,ch){async function bytes(url,binary,max){const r=await
  return {catalog,latest,fetch};}
 module.exports={source,nativeTransport,validateCatalog,cmp,version,eq,URL,CONTRACT};
 
+},"./script-body":(module,exports,require)=>{
+'use strict';
+// Only recognize the platform's three ASCII icon metadata comment lines.
+// No arbitrary comment removal, trimming, newline conversion or executable changes.
+const ICON=/^\/\/ Variables used by Scriptable\.\r?\n\/\/ These must be at the very top of the file\. Do not edit\.\r?\n\/\/ icon-color: [a-z0-9-]{1,64}; icon-glyph: [a-z0-9-]{1,64};\r?\n(?:\r?\n)?/;
+function body(raw){return raw.replace(ICON,'')}
+function verify(raw,id,name,hashText){const code=body(raw),prefix='const '+name+'="',marker=prefix+id+'";\n';if(!code.startsWith(marker))throw Error(name.replace('_ENTRY_ID','')+'_EXECUTION_CHANGED:'+(code.startsWith(prefix)?'MARKER_ID':'MARKER_MISSING'));const observed=hashText(prefix+'0'.repeat(64)+'";\n'+code.slice(marker.length));if(observed!==id)throw Error(name.replace('_ENTRY_ID','')+'_EXECUTION_CHANGED:BODY_DIGEST:'+observed.slice(0,12));return code}
+module.exports={body,verify};
+
 },"./deploy":(module,exports,require)=>{
 'use strict';
-const {sha256}=require('./sha256'),{cmp,version,eq}=require('./source');
+const {sha256}=require('./sha256'),{cmp,version,eq}=require('./source'),{body}=require('./script-body');
 const need=(x,m)=>{if(!x)throw Error(m)},hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 // Bounded, synchronous, one invocation. NOT a cross-process lock or native CAS.
 function deployment({io,other,hash=sha256,compile,channel}){
@@ -39,10 +48,12 @@ function deployment({io,other,hash=sha256,compile,channel}){
  const json=p=>{const x=read(p);if(x===null)return null;try{return JSON.parse(io.decode(x))}catch{return null}};
  const put=(p,b)=>{io.write(p,b);need(digest(read(p))===digest(b),'WRITE_READBACK')},obj=(p,v)=>put(p,io.encode(JSON.stringify(v))),rm=p=>{if(io.exists(p))io.remove(p);need(!io.exists(p),'REMOVE_READBACK')};
  const owned=(r,a)=>r&&r.appId===a.id&&r.file===a.file&&r.repoId===a.repoId&&r.repo===a.repo&&r.contract==='scriptable-script/v1';
+ // Receipt ownership may ignore only the recognized icon-comment prefix; all transaction snapshots and writes still use raw bytes.
+ function receiptMatches(b,r){if(b===null||!r?.script)return false;if(r.script.bytes===b.length&&r.script.sha256===digest(b))return true;try{const raw=io.decode(b);if(digest(io.encode(raw))!==digest(b))return false;const plain=body(raw);if(plain===raw)return false;const bytes=io.encode(plain);return r.script.bytes===bytes.length&&r.script.sha256===digest(bytes)}catch{return false}}
  const validIntent=(v,a)=>v&&v.schema==='sam-deploy-intent/v2'&&owned(v.target,a)&&v.target.channel===channel&&version(v.target.version)&&v.target.script?.sha256===v.next&&hex(v.next)&&(v.old===null||hex(v.old));
  function snapshot(a){const p=check(a);return {entry:digest(read(p)),backup:digest(read(p+'.backup')),stage:digest(read(p+'.stage')),receipt:digest(read(p+'.receipt')),intent:digest(read(p+'.intent'))}}
  function status(a){const p=check(a),b=read(p),r=json(p+'.receipt'),observedSnapshot=snapshot(a);if(io.exists(p+'.intent')){const pending=json(p+'.intent'),valid=validIntent(pending,a),observed=digest(b);return {snapshot:observedSnapshot,state:'pending',recoverable:valid,version:valid?pending.target.version:undefined,target:valid?pending.target:null,observed,repairable:valid&&channel==='test'&&observed!==pending.old&&observed!==pending.next&&digest(read(p+'.stage'))===pending.next&&(pending.old===null?!io.exists(p+'.backup'):digest(read(p+'.backup'))===pending.old)}}
-  if(b===null)return {snapshot:observedSnapshot,state:'absent'};if(owned(r,a)&&r.channel===channel&&version(r.version)&&r.script?.bytes===b.length&&r.script?.sha256===digest(b))return {snapshot:observedSnapshot,state:'known',version:r.version,target:r};return {snapshot:observedSnapshot,state:'unknown'}}
+  if(b===null)return {snapshot:observedSnapshot,state:'absent'};if(owned(r,a)&&r.channel===channel&&version(r.version)&&receiptMatches(b,r))return {snapshot:observedSnapshot,state:'known',version:r.version,target:r};return {snapshot:observedSnapshot,state:'unknown'}}
  let busy=false;
  function guarded(fn){need(!busy,'BUSY');busy=true;try{return fn()}finally{busy=false}}
  function deploy(a,t,b,{confirmed=false,repairObserved=undefined,expectedSnapshot=undefined}={}){if(!confirmed)return 'CANCELLED';return guarded(()=>{
@@ -64,7 +75,7 @@ function deployment({io,other,hash=sha256,compile,channel}){
   }else{
    // Never destroy unexplained sidecars before a durable intent. A previous stage with exact candidate is reusable.
    if(io.exists(stage))need(digest(read(stage))===next,'UNOWNED_STAGE');
-   if(!io.exists(stage)&&prior&&eq(prior,t)&&observed===next)return 'DEPLOYED';
+   if(!io.exists(stage)&&prior&&eq(prior,t)&&receiptMatches(old,t))return 'DEPLOYED';
    if(io.exists(backup)&&!prior){need(old!==null&&digest(read(backup))===observed,'UNOWNED_BACKUP')}
    if(old===null&&io.exists(backup))need(false,'UNOWNED_BACKUP');
    if(old!==null)put(backup,old);
@@ -82,9 +93,9 @@ module.exports={deployment,nativeIO};
 
 },"./runtime":(module,exports,require)=>{
 'use strict';
-const {source,nativeTransport}=require('./source'),{deployment,nativeIO}=require('./deploy'),{sha256}=require('./sha256');
+const {source,nativeTransport}=require('./source'),{deployment,nativeIO}=require('./deploy'),{sha256}=require('./sha256'),{verify}=require('./script-body');
 const need=(x,m)=>{if(!x)throw Error(m)},ASYNC=Object.getPrototypeOf(async function(){}).constructor;
-function runtime(e,ch){const {FileManager,Data,module,Request}=e;const roots=[FileManager.local(),FileManager.iCloud()];const matches=roots.filter(f=>f.joinPath(f.documentsDirectory(),'SAM.js')===module.filename&&f.fileExists(module.filename));need(matches.length===1,'SAM_PATH');const fm=matches[0],dir=fm.documentsDirectory();const other=roots.find(f=>f.documentsDirectory()!==dir);need(other,'ROOT_ID');const checkRoot=()=>{const names=fm.listContents(dir);need(fm.fileExists(module.filename)&&!fm.isDirectory(module.filename)&&names.includes('SAM.js')&&!names.some(n=>n!=='SAM.js'&&n.toLowerCase()==='sam.js'),'SAM_PATH');need(!other.listContents(other.documentsDirectory()).some(n=>['sam.js','sam.js.backup','sam.js.stage','sam.js.receipt','sam.js.intent'].includes(n.toLowerCase())),'ROOT_CONFLICT')};checkRoot();const baseDep=deployment({io:nativeIO(fm,dir,Data),other:nativeIO(other,other.documentsDirectory(),Data),channel:ch,compile:code=>new ASYNC(code)});const entry=fm.read(module.filename);need(entry,'SAM_READ');const entryId=e.entryId;need(typeof entryId==='string'&&/^[a-f0-9]{64}$/.test(entryId),'SAM_EXECUTION_ID');const code=entry.toRawString();const marker='const SAM_ENTRY_ID="'+entryId+'";\n';need(code.startsWith(marker),'SAM_EXECUTION_CHANGED');const bytes=entry.getBytes();need(sha256(Data.fromString(code).getBytes())===sha256(bytes),'SAM_ENTRY_ENCODING');const normalized='const SAM_ENTRY_ID="'+'0'.repeat(64)+'";\n'+code.slice(marker.length);need(sha256(Data.fromString(normalized).getBytes())===entryId,'SAM_EXECUTION_CHANGED');const start=sha256(bytes);const guard=()=>{checkRoot();const now=fm.read(module.filename);need(now&&sha256(now.getBytes())===start,'SAM_ENTRY_CHANGED')};const allowed=(a,installer=false)=>{guard();const x=baseDep.status(a);return x.state==='known'||x.state==='absent'||x.state==='pending'&&x.recoverable||installer&&a.id==='sam'&&a.file==='SAM.js'&&x.state==='unknown'&&x.snapshot.entry===start};const dep={status:a=>baseDep.status(a),canDeploy:a=>allowed(a,e.installing===true),deploy(a,t,b,o){need(allowed(a,e.installing===true),'TEST_TARGET_UNVERIFIED');return baseDep.deploy(a,t,b,o)},remove(a,confirmed,snapshot){guard();need(baseDep.status(a).state==='known','TEST_TARGET_UNVERIFIED');return baseDep.remove(a,confirmed,snapshot)}};return {dep,remote:source(nativeTransport({Request,Data}),ch),fm,guard};}
+function runtime(e,ch){const {FileManager,Data,module,Request}=e;const roots=[FileManager.local(),FileManager.iCloud()];const matches=roots.filter(f=>f.joinPath(f.documentsDirectory(),'SAM.js')===module.filename&&f.fileExists(module.filename));need(matches.length===1,'SAM_PATH');const fm=matches[0],dir=fm.documentsDirectory();const other=roots.find(f=>f.documentsDirectory()!==dir);need(other,'ROOT_ID');const checkRoot=()=>{const names=fm.listContents(dir);need(fm.fileExists(module.filename)&&!fm.isDirectory(module.filename)&&names.includes('SAM.js')&&!names.some(n=>n!=='SAM.js'&&n.toLowerCase()==='sam.js'),'SAM_PATH');need(!other.listContents(other.documentsDirectory()).some(n=>['sam.js','sam.js.backup','sam.js.stage','sam.js.receipt','sam.js.intent'].includes(n.toLowerCase())),'ROOT_CONFLICT')};checkRoot();const baseDep=deployment({io:nativeIO(fm,dir,Data),other:nativeIO(other,other.documentsDirectory(),Data),channel:ch,compile:code=>new ASYNC(code)});const entry=fm.read(module.filename);need(entry,'SAM_READ');const entryId=e.entryId;need(typeof entryId==='string'&&/^[a-f0-9]{64}$/.test(entryId),'SAM_EXECUTION_ID');const code=entry.toRawString();const bytes=entry.getBytes();need(sha256(Data.fromString(code).getBytes())===sha256(bytes),'SAM_ENTRY_ENCODING');verify(code,entryId,'SAM_ENTRY_ID',x=>sha256(Data.fromString(x).getBytes()));const start=sha256(bytes);const guard=()=>{checkRoot();const now=fm.read(module.filename);need(now&&sha256(now.getBytes())===start,'SAM_ENTRY_CHANGED')};const allowed=(a,installer=false)=>{guard();const x=baseDep.status(a);return x.state==='known'||x.state==='absent'||x.state==='pending'&&x.recoverable||installer&&a.id==='sam'&&a.file==='SAM.js'&&x.state==='unknown'&&x.snapshot.entry===start};const dep={status:a=>baseDep.status(a),canDeploy:a=>allowed(a,e.installing===true),deploy(a,t,b,o){need(allowed(a,e.installing===true),'TEST_TARGET_UNVERIFIED');return baseDep.deploy(a,t,b,o)},remove(a,confirmed,snapshot){guard();need(baseDep.status(a).state==='known','TEST_TARGET_UNVERIFIED');return baseDep.remove(a,confirmed,snapshot)}};return {dep,remote:source(nativeTransport({Request,Data}),ch),fm,guard};}
 async function alert(e,title,message,confirm=false){const a=new e.Alert();a.title=title;a.message=message;a.addAction(confirm?'確認':'完成');if(confirm)a.addCancelAction('取消');return await a.presentAlert()===0}
 module.exports={runtime,alert};
 

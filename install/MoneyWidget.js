@@ -1,4 +1,4 @@
-const MW_ENTRY_ID="b6f433bac7a82c0410602b41779ae20b7bc098353c446ceaf7991ed4a9be7e4e";
+const MW_ENTRY_ID="ea4d9efe141867625b085c3049600f9cb2b4ef82a19bff3b2ff7fe3e115a186f";
 const modules={"./engine":(module,exports,require)=>{
 'use strict';
 // MoneyWidget R2 M01, deterministic business engine. No IO, UI or platform commits.
@@ -321,9 +321,18 @@ function nativeIO(fm,root,guard=()=>{}){const p=k=>fm.joinPath(root,k),exists=k=
 function session(data,clock=Date.now){const decorate=s=>({...s,date:require('./engine').localDate(clock(),s.state.timeZone)});function read(){const b=data.read();return {base:b,x:b.files===null?null:validateFiles(b.files)}}function mutate(fn){const {base,x}=read();need(x,'NOT_INITIALIZED');const r=fn(x.store);if(S.canonical(x.map)!==S.canonical(base.files))data.commit(base,x.map);return r}return {channel:CH,health(){try{return {healthy:true,compatible:true,empty:read().x===null}}catch(e){return {healthy:false,compatible:false,error:e.message}}},prepare(){const {base,x}=read();if(x)return decorate(x.store.read());const map={},io={list:()=>Object.keys(map),exists:k=>Object.hasOwn(map,k),read:k=>map[k],write:(k,v)=>map[k]=v,remove:k=>delete map[k]};const st=S.store(io,{channel:CH,assertLock:()=>{}});const out=st.initialize({now:clock(),timeZone:'Asia/Taipei'});data.commit(base,map);return decorate(out)},readOnlySnapshot(){const {x}=read();need(x,'NOT_INITIALIZED');return decorate(x.store.read())},snapshot(){return mutate(s=>{const r=s.advance(clock());need(r.status!=='CLOCK_ROLLBACK','CLOCK_ROLLBACK');return decorate(s.read())})},commit(g,operation){return mutate(s=>{const before=s.read();need(require('./engine').localDate(clock(),before.state.timeZone)===require('./engine').localDate(before.state.lastTime,before.state.timeZone),'STALE_FORM_DATE');const r=s.transact({appId:APP,channel:CH,generation:g,operation},clock());return {status:r.status,snapshot:decorate(s.read())}})}}}
 module.exports={createData,nativeIO,session,validateFiles,pack,decode};
 
+},"./script-body":(module,exports,require)=>{
+'use strict';
+// Only recognize the platform's three ASCII icon metadata comment lines.
+// No arbitrary comment removal, trimming, newline conversion or executable changes.
+const ICON=/^\/\/ Variables used by Scriptable\.\r?\n\/\/ These must be at the very top of the file\. Do not edit\.\r?\n\/\/ icon-color: [a-z0-9-]{1,64}; icon-glyph: [a-z0-9-]{1,64};\r?\n(?:\r?\n)?/;
+function body(raw){return raw.replace(ICON,'')}
+function verify(raw,id,name,hashText){const code=body(raw),prefix='const '+name+'="',marker=prefix+id+'";\n';if(!code.startsWith(marker))throw Error(name.replace('_ENTRY_ID','')+'_EXECUTION_CHANGED:'+(code.startsWith(prefix)?'MARKER_ID':'MARKER_MISSING'));const observed=hashText(prefix+'0'.repeat(64)+'";\n'+code.slice(marker.length));if(observed!==id)throw Error(name.replace('_ENTRY_ID','')+'_EXECUTION_CHANGED:BODY_DIGEST:'+observed.slice(0,12));return code}
+module.exports={body,verify};
+
 },"./admission":(module,exports,require)=>{
 'use strict';
-const hash=require('./hash');
+const hash=require('./hash'),{verify}=require('./script-body');
 const need=(v,m)=>{if(!v)throw Error(m)};
 const ROOT='MoneyWidget-R5-synthetic-test-v1', OWNER='owner.json', BODY=JSON.stringify({schema:'mw-r5-test-owner/v1',scope:'synthetic-only',channel:'test',appId:'moneywidget'});
 const DATA=['state.json','backup.json','candidate.json'];
@@ -335,8 +344,8 @@ function admit(e){
  const scripts=matches[0],other=roots.find(f=>f!==scripts),file=module.filename;
  function checkScript(){need(scripts.fileExists(file)&&!scripts.isDirectory(file),'TEST_SCRIPT_REQUIRED');const names=scripts.listContents(scripts.documentsDirectory());need(names.includes('MoneyWidget.js')&&!names.some(n=>n!=='MoneyWidget.js'&&n.toLowerCase()==='moneywidget.js'),'TEST_CASE_CONFLICT');need(!other.listContents(other.documentsDirectory()).some(n=>['moneywidget.js','moneywidget.js.backup','moneywidget.js.stage','moneywidget.js.receipt','moneywidget.js.intent'].includes(n.toLowerCase())),'TEST_OTHER_ROOT_CONFLICT')}
  checkScript();
- const marker='const MW_ENTRY_ID="'+entryId+'";\n';need(/^[a-f0-9]{64}$/.test(entryId),'MW_ENTRY_ID');
- const raw=scripts.readString(file);need(raw.startsWith(marker)&&hash(Data.fromString('const MW_ENTRY_ID="'+'0'.repeat(64)+'";\n'+raw.slice(marker.length)).getBytes())===entryId,'MW_EXECUTION_CHANGED');
+ need(/^[a-f0-9]{64}$/.test(entryId),'MW_ENTRY_ID');
+ const raw=scripts.readString(file);verify(raw,entryId,'MW_ENTRY_ID',x=>hash(Data.fromString(x).getBytes()));
  const root=fm.joinPath(fm.libraryDirectory(),ROOT),p=k=>fm.joinPath(root,k),owner=p(OWNER);
  const identity=()=>{checkScript();need(scripts.readString(file)===raw,'MW_EXECUTION_CHANGED')};
  function state(){identity();if(!fm.fileExists(root))return 'fresh';need(fm.isDirectory(root),'TEST_ROOT_TYPE');const names=fm.listContents(root);need(names.every(n=>n===OWNER||DATA.includes(n)),'TEST_UNKNOWN_FILE');need(fm.fileExists(owner)&&!fm.isDirectory(owner)&&fm.readString(owner)===BODY,'TEST_OWNER_REQUIRED');for(const n of names)need(!fm.isDirectory(p(n)),'TEST_FILE_TYPE');return 'owned'}
