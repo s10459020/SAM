@@ -13,7 +13,7 @@ cmp built/SAM.js "$work/rebuild/SAM.js"
 cmp built/Installer.js "$work/rebuild/Installer.js"
 sha256sum built/*.js
 node tests/r5-deployment.cjs | tee "$work/deploy.log"
-grep -F '20/20 expected outcomes' "$work/deploy.log"
+grep -F '25/25 expected outcomes' "$work/deploy.log"
 node tests/core-integration.cjs | tee "$work/core.log"
 grep -F '29/29 passed' "$work/core.log"
 SAM_TEST_CLOUD=1 node tests/core-integration.cjs | tee "$work/core-cloud.log"
