@@ -1,0 +1,2 @@
+# 2026-12-09 user-observed native bridge failure
+Reset return first install now copies the verified Installer code and opens https://open.scriptable.app/add. Existing ordinary direct download unchanged. Clipboard or jump failure leaves explicit fallback. 6/6 controlled client cases passed; all existing embedded payloads unchanged. Device handoff remains unverified. Native bridge is no longer linked from the homepage; Reset 3.0.3 binary unchanged.
