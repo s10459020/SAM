@@ -14,19 +14,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify minimal GUI manager, stage exact tested script
+      - name: Verify deployment recovery and current manager, stage exact tested script
         working-directory: src/r5-test
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python3 build-minimal.py 0.5.2
+          python3 build-minimal.py 0.5.3
+          node tests/r5-deployment.cjs
           node --test tests/minimal-native.test.cjs
           node tests/minimal-bundle.cjs
           SAM_TEST_CLOUD=1 node tests/minimal-bundle.cjs
           python3 - <<'PY'
           from pathlib import Path
           import os, json, hashlib
-          for ident, name, version, source in [('sam','SAM.js','0.5.2','built-minimal/SAM.js')]:
+          for ident, name, version, source in [('sam','SAM.js','0.5.3','built-minimal/SAM.js')]:
               b=Path(source).read_bytes()
               assert 0<len(b)<=262144
               d=Path('/tmp/r5-stage')/ident
@@ -62,4 +63,4 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" | jq -e '[.jobs[] | select(.name == "verify" and .conclusion == "success")] | length == 1'
           gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name sam-gui-verified --dir /tmp/r5-stage
           echo "VERIFIED CANDIDATE RUN $run_id SOURCE $GITHUB_SHA"
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/sam --tag sam-scriptable-test-v0.5.2
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/sam --tag sam-scriptable-test-v0.5.3
