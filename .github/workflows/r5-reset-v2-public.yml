@@ -1,0 +1,44 @@
+name: R5 Reset v2 live delivery verification
+on:
+  push:
+    branches: [feature/r5-reset-v2]
+    paths: ['.github/workflows/r5-reset-v2-public.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify anonymous Reset and fresh installation page
+        run: |
+          set -euo pipefail
+          d=$(mktemp -d)
+          cd "$d"
+          base=https://s10459020.github.io/SAM
+          ok=0
+          for i in 1 2 3 4 5 6; do
+            if curl --fail --silent --show-error --max-time 15 --proto '=https' -H 'Cache-Control: no-cache' "$base/maintenance/SAM-Reset.js" -o SAM-Reset.js && echo '61a407a82de828d1b13280ff86257de0f9cc763c719fd023a9a35de5327627c5  SAM-Reset.js' | sha256sum -c -; then ok=1; break; fi
+            if [ "$i" -lt 6 ]; then sleep 10; fi
+          done
+          test "$ok" = 1
+          curl --fail --silent --show-error --max-time 20 --proto '=https' "$base/maintenance/reset.html" -o reset.html
+          curl --fail --silent --show-error --max-time 20 --proto '=https' "$base/index.html" -o index.html
+          curl --fail --silent --show-error --max-time 20 --proto '=https' "$base/catalog.json" -o catalog.json
+          curl --fail --silent --show-error --max-time 20 --proto '=https' "$base/test/module.js" -o module.js
+          sha256sum -c <<'HASHES'
+          9b9e826d442d722eacce00d9f6b4306349dc9c54421761aa7f203eef8a896b4e  reset.html
+          9a48e1396689b6b47a455b13c5d67e4b15825e36a295926a2dd2db88bce7b66e  index.html
+          c81c5f6b060f91ad5fc56f46d50f721896d151ac0fda618e7912901838e08455  catalog.json
+          ae2000a6b8e4b7e032619d93d418f36216eba4d90050da1a875a94c78b67361b  module.js
+          HASHES
+          python3 - <<'PY'
+          import re,base64,pathlib
+          s=pathlib.Path('reset.html').read_text()
+          assert base64.b64decode(re.search(r'encoded="([A-Za-z0-9+/=]+)"',s)[1])==pathlib.Path('SAM-Reset.js').read_bytes()
+          p=pathlib.Path('index.html').read_text()
+          assert 'href="maintenance/reset.html">完整清理：SAM Reset 2.0.0' in p
+          assert 'installer-component-test-v1.0.0/Installer.js' in p
+          print('PASS anonymous Reset, embedded original, fresh install and preserved product source')
+          PY
