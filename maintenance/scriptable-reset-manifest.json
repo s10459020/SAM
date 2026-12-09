@@ -1,6 +1,7 @@
 {
-  "version": "4.0.0",
-  "scope": "all accessible Scriptable filesystem contents, including one-shot script; successful reset opens installation homepage",
-  "bytes": 6784,
-  "sha256": "926ea224a9cea1e1c660626a5ad91b88030d8006336cef90bd565114c5ade3c7"
+  "version": "1.0.0",
+  "bytes": 31523,
+  "sha256": "f7bfb6ee1cbf7170a7696b01347ec2813101a40bda8f88ba2167f136cc96b273",
+  "channel": "test",
+  "scope": "unified one-shot setup"
 }

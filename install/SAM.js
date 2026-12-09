@@ -1,4 +1,4 @@
-const SAM_ENTRY_ID="51867fb0c3f232654051ac4bc2888ab59cb3df02d776a1ac9d88a7dad63e404f";
+const SAM_ENTRY_ID="d04ed6ae898d13e0facfedd37bbbd855fa1559aa504b4c7687a2b5cd0043883d";
 const modules={"./sha256":(module,exports,require)=>{
 'use strict';
 // SHA-256 over exact byte arrays, no Node dependency.
@@ -124,38 +124,91 @@ function temporaryRuntime(e,ch){
 }
 module.exports={temporaryRuntime};
 
-},"./ui":(module,exports,require)=>{
+},"./setup-reset":(module,exports,require)=>{
 'use strict';
-// One surface across handoffs. No unrelated GUI lab, raw diagnostic data or
-// financial operations in the Manager. A verified first render is the witness.
-const UI_ORIGIN='https://sam-l11-ui.invalid';
-const HTML="<!doctype html><html lang=\"zh-Hant\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline'\"><style>:root{color-scheme:light dark;--bg:#fff;--fg:#1c1c1e;--muted:#68686e;--line:#e5e5ea;--soft:#f2f3f5;--blue:#1767c2;--warn:#a33b29}@media(prefers-color-scheme:dark){:root{--bg:#151517;--fg:#f5f5f7;--muted:#b0b0b6;--line:#3a3a3c;--soft:#27272a;--blue:#8cbfff;--warn:#ff999e}}*{box-sizing:border-box}body{font:16px -apple-system,system-ui,sans-serif;margin:0 auto;padding:24px 20px;max-width:600px;background:var(--bg);color:var(--fg)}header{display:flex;align-items:center;gap:8px;justify-content:space-between}h2{font-size:28px;margin:0}small{color:var(--muted);font-size:12px}p{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0}#message:empty{display:none}button{border:0;background:var(--soft);color:var(--fg);font:inherit;min-height:44px;padding:8px 12px;border-radius:10px;cursor:pointer}button:disabled{opacity:.4}button.primary{color:var(--blue);font-weight:600}button.plain{background:transparent;color:var(--blue)}.entry{border-top:1px solid var(--line);padding:14px 0}.row{display:flex;gap:8px;align-items:center}.info{flex:1;min-width:0;overflow-wrap:anywhere}.info strong,.info small{display:block}.info small{margin-top:4px}.warn{color:var(--warn)}details{margin-top:6px}summary{color:var(--muted);cursor:pointer;list-style:none;text-align:right;min-height:36px;line-height:36px}summary::-webkit-details-marker{display:none}.secondary{display:flex;gap:8px;flex-wrap:wrap}.secondary button{flex:1}.generic button{display:block;width:100%;margin:8px 0}.note{font-size:12px;color:var(--muted);margin:8px 0 18px}</style><body><header><h2 id=\"title\"></h2><div id=\"top\"></div></header><p id=\"message\"></p><div id=\"actions\"></div><script>let event=\"\",stamp=\"\";const $=id=>document.getElementById(id);function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}function button(key,label,short,cls){const b=el('button',short||label,cls);b.setAttribute('aria-label',label);b.onclick=()=>{if(!event){event=stamp+\":\"+key;for(const x of document.querySelectorAll('button'))x.disabled=true}};return b}window.render=f=>{event=\"\";stamp=f.id;$('title').textContent=f.title;const a=$('actions'),top=$('top'),msg=$('message');a.replaceChildren();top.replaceChildren();a.className=f.menu?'':'generic';msg.textContent=f.menu?'':f.message;if(!f.menu){for(const [key,label] of f.actions)a.append(button(key,label));return 'RENDERED:'+stamp}const m=f.menu;const check=f.actions.find(x=>x[0]==='check');if(check)top.append(button(...check,'↻','plain'));a.append(el('p','v'+m.version+' · Test · 僅供合成帳本驗收','note'));if(m.remoteState!=='已檢查'&&m.remoteState!=='尚未檢查')a.append(el('p',m.remoteState,'warn'));const used=new Set(['check']);for(const item of m.rows){const section=el('section',undefined,'entry'),row=el('div',undefined,'row'),info=el('div',undefined,'info');info.append(el('strong',item.name),el('small',item.status,item.warning?'warn':''));row.append(info);const actions=f.actions.filter(x=>['deploy-','open-','remove-'].some(prefix=>x[0]===prefix+item.id));for(const x of actions)used.add(x[0]);const deploy=actions.find(x=>x[0].startsWith('deploy-')),open=actions.find(x=>x[0].startsWith('open-')),primary=deploy&&!deploy[1].startsWith('重新安裝')?deploy:open;const short=x=>x[1].split(' ')[0];if(primary)row.append(button(...primary,short(primary),'primary'));section.append(row);const more=actions.filter(x=>x!==primary);if(more.length){const d=el('details'),s=el('summary','更多 ⋯'),b=el('div',undefined,'secondary');for(const x of more)b.append(button(...x,x[0].startsWith('remove-')?'移除（保留資料）':short(x)));d.append(s,b);section.append(d)}a.append(section)}for(const x of f.actions.filter(x=>!used.has(x[0])))a.append(button(...x));if(!m.rows.length)a.append(el('p','點擊右上角檢查更新。','note'));return 'RENDERED:'+stamp};window.take=()=>{const e=event;event=\"\";return e};</script></body></html>";
-function createNativeUI({WebView,schedule,}){
- let w=null,live=true,presentation=null,failed=null,seq=0;
- const sleep=ms=>new Promise(r=>schedule(ms,r));
- const open=()=>live&&!failed;
- const bounded=async fn=>{let stop;try{return await Promise.race([Promise.resolve().then(fn),new Promise((_,reject)=>{stop=schedule(5000,()=>reject(Error('UI_TIMEOUT')))})])}finally{stop?.()}};
- async function prepare(){if(w)return open();w=new WebView();w.shouldAllowRequest=x=>{const u=typeof x==='string'?x:x?.url;return u===UI_ORIGIN||u===UI_ORIGIN+'/'||u==='about:blank'};await bounded(()=>w.loadHTML(HTML,UI_ORIGIN+'/'));if(!open())return false;presentation=Promise.resolve(w.present(false)).then(()=>{live=false},e=>{failed=e;live=false});await sleep(250);return open()}
- async function frame(title,message,actions,menu){if(!await prepare()||!open())return null;const id=String(++seq);const data={id,title,message:String(message),actions,...(menu?{menu}:{})};const result=await bounded(()=>w.evaluateJavaScript('window.render('+JSON.stringify(data).replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029')+')',false));if(!open())return null;if(result!=='RENDERED:'+id)throw Error('UI_RENDER_WITNESS');return {id,actions}}
- async function choose(f){if(!f)return null;while(open()){const v=await bounded(()=>w.evaluateJavaScript('window.take()',false));if(!open())return null;if(typeof v!=='string')throw Error('UI_EVENT_TYPE');if(v){const [id,key,...extra]=v.split(':');if(id===f.id&&!extra.length&&f.actions.some(x=>x[0]===key))return key}await sleep(150)}return null}
- return {open,frame,choose,async finish(){if(presentation)await presentation}};
+const VERSION='1.0.0';
+const need=(v,m)=>{if(!v)throw Error(m)};
+const validName=n=>typeof n==='string'&&n.length>0&&n!=='.'&&n!=='..'&&!/[\/\\\x00-\x1f]/.test(n);
+const path=p=>{need(typeof p==='string'&&p.startsWith('/')&&p!=='/'&&!/[\\\x00-\x1f]/.test(p),'INVALID_PATH');const v=p.replace(/\/+$/,'');need(v&&v.slice(1).split('/').every(validName),'INVALID_PATH');return v};
+const inside=(p,r)=>p===r||p.startsWith(r+'/');
+function scan(FileManager,filename){
+ const self=path(filename),roots=[],errors=[],targets=[],seen=new Set();
+ function add(fm,method,label){try{const p=path(fm[method]());need(fm.fileExists(p)&&fm.isDirectory(p),'無法存取');if(!roots.some(r=>r.p===p))roots.push({fm,p,label})}catch(e){errors.push(label+'：'+String(e.message||e))}}
+ try{const fm=FileManager.local();for(const [m,l] of [['documentsDirectory','本機程式'],['libraryDirectory','本機資料'],['temporaryDirectory','暫存'],['cacheDirectory','快取']])add(fm,m,l)}catch(e){errors.push('本機：'+String(e.message||e))}
+ try{add(FileManager.iCloud(),'documentsDirectory','iCloud 程式與資料')}catch(e){errors.push('iCloud：'+String(e.message||e))}
+ const selfRoot=roots.find(r=>inside(self,r.p)&&self!==r.p);
+ let selfFound=false;
+ if(!selfRoot)errors.push('無法確認目前執行的 Setup 位置');
+ function walk(r,dir){let names;try{names=r.fm.listContents(dir);need(Array.isArray(names),'LIST');}catch(e){errors.push(r.label+' / '+dir+'：'+String(e.message||e));return}
+ for(const n of names.slice().sort()){if(!validName(n)){errors.push(r.label+'：無效檔名');continue}
+ let p;try{p=path(r.fm.joinPath(dir,n));need(p===dir+'/'+n,'PATH_BOUNDARY')}catch(e){errors.push(r.label+'：'+String(e.message||e));continue}
+ if(p===self){try{need(r.fm.fileExists(p)&&!r.fm.isDirectory(p),'SELF_NOT_FILE');selfFound=true}catch(e){errors.push(r.label+'：'+String(e.message||e))}continue}
+ if(roots.some(x=>x.p===p))continue;
+ if(self.startsWith(p+'/')||roots.some(x=>x.p.startsWith(p+'/'))){walk(r,p);continue}
+ if(seen.has(p))continue;seen.add(p);targets.push({fm:r.fm,p,parent:dir,n,label:r.label+' / '+p.slice(r.p.length+1)})
+ }}
+ for(const r of roots)walk(r,r.p);
+ if(!selfFound)errors.push('找不到目前執行的 Setup；不執行刪除');
+ return {roots,targets,errors,self,selfFound}
 }
-module.exports={createNativeUI,HTML};
+const signature=s=>JSON.stringify({roots:s.roots.map(r=>r.p).sort(),targets:s.targets.map(t=>t.p).sort(),errors:s.errors.slice().sort(),self:s.self,selfFound:s.selfFound});
+function execute(FileManager,filename,approved){
+ const now=scan(FileManager,filename),removed=[],failed=[];
+ const result=(status,a)=>({version:VERSION,status,removed,failed,remaining:a.targets.map(t=>t.label),errors:a.errors,retained:'目前執行的 Setup',notInspected:['Keychain','系統設定及未開放的應用程式資料']});
+ if(!now.selfFound||signature(now)!==signature(approved))return result('STOPPED_CHANGED',now);
+ for(const t of now.targets){try{need(t.p!==now.self&&!inside(now.self,t.p)&&!now.roots.some(r=>inside(r.p,t.p)),'PROTECTED');need(now.roots.some(r=>inside(t.p,r.p)&&t.p!==r.p),'BOUNDARY');if(t.fm.listContents(t.parent).includes(t.n))t.fm.remove(t.p);need(!t.fm.listContents(t.parent).includes(t.n),'仍存在');removed.push(t.label)}catch(e){failed.push(t.label+'：'+String(e.message||e))}}
+ const after=scan(FileManager,filename);return result(failed.length||after.targets.length||after.errors.length?'PARTIAL':'CLEAN_FILES',after)
+}
 
-},"./installer":(module,exports,require)=>{
+function selfRecord(F,filename){
+ const self=path(filename),name=self.slice(self.lastIndexOf('/')+1),matches=[],seen=new Set();
+ need(name.endsWith('.js'),'SELF_FILENAME');
+ for(const get of [()=>F.local(),()=>F.iCloud()]){try{const fm=get(),root=path(fm.documentsDirectory());if(seen.has(root))continue;seen.add(root);if(fm.joinPath(root,name)===self&&fm.fileExists(self)&&!fm.isDirectory(self))matches.push({fm,self})}catch(e){}}
+ need(matches.length===1,'請先儲存新腳本（不需更名），再執行。');
+ const rec=matches[0],bytes=Array.from(rec.fm.read(self).getBytes());need(bytes.length>0,'SELF_READ');
+ return {...rec,bytes}
+}
+function sameSelf(r){try{if(!r.fm.fileExists(r.self)||r.fm.isDirectory(r.self))return false;const b=Array.from(r.fm.read(r.self).getBytes());return b.length===r.bytes.length&&b.every((x,i)=>x===r.bytes[i])}catch(e){return false}}
+
+module.exports={scan,execute,selfRecord,sameSelf,signature};
+
+},"./setup":(module,exports,require)=>{
 'use strict';
-const {runtime}=require('./runtime'),{temporaryRuntime}=require('./temporary-installer'),{eq}=require('./source'),{createNativeUI}=require('./ui');const need=(x,m)=>{if(!x)throw Error(m)};
-async function install(e,ch){need(e.config?.runsInApp&&!e.config?.runsInWidget,'INSTALLER_APP_ONLY');const temporary=!e.module.filename.endsWith('/SAM.js');const {dep,remote,guard,cleanup,name}=temporary?temporaryRuntime(e,ch):runtime({...e,installing:true},ch);
- const ui=createNativeUI({WebView:e.WebView,schedule:(ms,fn)=>{const t=e.Timer.schedule(ms,false,fn);return ()=>t.invalidate()}});const frame=(message,actions=[])=>ui.frame('SAM Installer｜Test',message,actions),result=async message=>ui.choose(await frame(message,[['ok','完成']]));
- try{await frame('正在檢查可信 Catalog 與發布來源…\n關閉頁面即可取消，尚未寫入任何程式。');if(!ui.open())return;
- const list=await remote.catalog();if(!ui.open())return;const a=list.find(x=>x.id==='sam');need(a,'SAM_ROOT');if(temporary)need(!list.some(x=>x.file.toLowerCase()===name.toLowerCase()),'INSTALLER_NAME_RESERVED');const local=dep.status(a);if(temporary)need(local.state!=='unknown','TEST_TARGET_UNVERIFIED');if(local.state==='pending')need(local.recoverable,'INTENT_UNKNOWN');const t=local.state==='pending'?local.target:await remote.latest(a);if(!ui.open())return;need(t,'NO_RELEASE');
- const repair=local.state==='pending'&&local.repairable;const msg=(local.state==='pending'?'恢復':'安裝')+' SAM '+t.version+'\n'+t.repo+'｜Test\n'+(repair?'目前程式與交易紀錄不一致。已驗證候選及原件備份；請確認其他 SAM/App/Widget 均停止，明確同意以固定候選修復程式（不變更帳本）。':(temporary?'安裝完整 SAM.js，驗證後刪除一次性腳本；保留其他 App 與資料。':'將一次性 Installer 替換為完整 SAM.js，保留所有 App 與資料。'))+'\n勿使用真實財務資料。';
- if(await ui.choose(await frame(msg,[['yes','確認'],['no','取消']]))!=='yes'||!ui.open()){if(ui.open())await result('已取消，未寫入程式。');return}
- await frame('正在重新核對固定來源與下載程式…\n關閉頁面可取消。');if(!ui.open())return;const current=(await remote.catalog()).find(x=>x.id==='sam');if(!ui.open())return;need(current&&eq(current,a),'CATALOG_CHANGED');if(local.state!=='pending'){const latest=await remote.latest(current);if(!ui.open())return;need(latest&&eq(latest,t),'RELEASE_CHANGED')}
- const bytes=await remote.fetch(current,t);if(!ui.open())return;await frame('已驗證完整性，準備提交固定程式。');if(!ui.open())return;guard();dep.deploy(a,t,bytes,{confirmed:true,expectedSnapshot:local.snapshot,...(repair?{repairObserved:local.observed}:{})});if(temporary)cleanup(a,t);if(ui.open())await result('安裝完成：SAM '+t.version+'。'+(temporary?'一次性腳本已清除，請開啟 SAM。':'請關閉 Installer，重新開啟 SAM。'));
- }catch(err){if(ui.open())await result('停止：'+err.message+'。如交易未完成，請先核對實際狀態，勿盲目重送。')}finally{await ui.finish()}}
-module.exports={install};
+const {source,nativeTransport,eq}=require('./source'),{runtime}=require('./runtime'),{temporaryRuntime}=require('./temporary-installer'),{scan,execute,selfRecord,sameSelf,signature}=require('./setup-reset'),{verify}=require('./script-body'),{sha256}=require('./sha256');
+const need=(x,m)=>{if(!x)throw Error(m)},ASYNC=Object.getPrototypeOf(async function(){}).constructor;
+const HOME='https://s10459020.github.io/SAM/';
+function self(e){const r=selfRecord(e.FileManager,e.module.filename),code=e.Data.fromBytes(r.bytes).toRawString();need(sha256(e.Data.fromString(code).getBytes())===sha256(r.bytes),'SELF_ENCODING');verify(code,e.entryId,'SAM_ENTRY_ID',s=>sha256(e.Data.fromString(s).getBytes()));return r}
+async function message(e,title,text,action='完成'){const a=new e.Alert();a.title=title;a.message=text;a.addAction(action);await a.presentAlert()}
+async function confirm(e,title,text,destructive=false){const a=new e.Alert();a.title=title;a.message=text;if(destructive)a.addDestructiveAction('確認清空');else a.addAction('確認');a.addCancelAction('取消');return await a.presentAlert()===0}
+async function main(e){
+ need(e.config?.runsInApp&&!e.config?.runsInWidget,'請在 Scriptable 內執行');
+ need(!e.args?.queryParameters?.action,'不支援外部指定操作');
+ const rec=self(e),F=e.FileManager,filename=e.module.filename,canonical=filename.endsWith('/SAM.js');
+ const a=new e.Alert();a.title='Scriptable Setup';a.message='選擇操作。安裝不會清除帳本；清空會永久刪除其他 Scriptable 專案及 iCloud 檔案。';a.addAction('安裝／更新 SAM');a.addDestructiveAction('清空並重裝 SAM');a.addDestructiveAction('清空 Scriptable');a.addCancelAction('取消');const choice=await a.presentAlert();if(![0,1,2].includes(choice))return 'CANCELLED';
+ const wipe=choice!==0,install=choice!==2,plan=wipe?scan(F,filename):null;
+ if(wipe)need(plan.selfFound&&!plan.errors.length,'無法完整檢查本機及 iCloud；未清除任何檔案。');
+ // Resolve and verify all installation bytes before authorizing destructive cleanup.
+ const rt=()=>canonical?runtime({...e,installing:true},'test'):temporaryRuntime(e,'test');
+ let r=install&&!wipe?rt():null,remote=r?.remote||(install?source(nativeTransport(e),'test'):null),app,target,bytes,prior;
+ if(install){const list=await remote.catalog();app=list.find(x=>x.id==='sam');need(app,'SAM_ROOT');if(!canonical)need(!list.some(x=>x.file.toLowerCase()===filename.slice(filename.lastIndexOf('/')+1).toLowerCase()),'INSTALLER_NAME_RESERVED');prior=r?r.dep.status(app):null;if(prior){need(prior.state!=='unknown'||canonical,'TEST_TARGET_UNVERIFIED');if(prior.state==='pending')need(prior.recoverable,'INTENT_UNKNOWN')}
+ target=prior?.state==='pending'?prior.target:await remote.latest(app);need(target,'NO_RELEASE');bytes=await remote.fetch(app,target);new ASYNC(e.Data.fromBytes(Array.from(bytes)).toRawString());}
+ const detail=wipe?'永久刪除所有可存取的 Scriptable 程式及資料（'+plan.targets.length+' 個檔案／目錄），包含其他專案及 iCloud。先備份並停止其他執行。'+(install?'\n已驗證 SAM '+target.version+' 安裝原件；清空成功才安裝。':''):'安裝 SAM '+target.version+'（Test），保留其他程式與資料。';
+ if(!await confirm(e,wipe?'確認清空':'安裝 SAM',detail,wipe))return 'CANCELLED';
+ need(sameSelf(rec),'SELF_CHANGED');
+ if(wipe){const current=scan(F,filename);need(signature(current)===signature(plan)&&!current.errors.length,'RESET_SCOPE_CHANGED');const result=execute(F,filename,plan);need(result.status==='CLEAN_FILES','清除未完整；保留 Setup，未安裝。');}
+ if(!install){need(sameSelf(rec),'SELF_CHANGED');const last=scan(F,filename);need(last.selfFound&&!last.errors.length&&!last.targets.length,'RESET_REMAINDER');rec.fm.remove(rec.self);need(!rec.fm.fileExists(rec.self),'SELF_REMOVE_UNCONFIRMED');e.Safari.open(HOME);return 'CLEAN_FILES'}
+ if(wipe)r=rt();
+ const state=r.dep.status(app);
+ if(!wipe)need(eq(state.snapshot,prior.snapshot),'CONFIRMATION_STALE');
+ if(wipe)need(state.state==='absent'||canonical&&state.state==='unknown','RESET_TARGET_CHANGED');
+ r.guard();r.dep.deploy(app,target,bytes,{confirmed:true,expectedSnapshot:state.snapshot,...(state.state==='pending'&&state.repairable?{repairObserved:state.observed}:{})});
+ if(!canonical)r.cleanup(app,target);else{const done=r.dep.status(app);need(done.state==='known'&&eq(done.target,target),'SAM_READBACK')}
+ await message(e,'安裝完成','SAM '+target.version+' 已驗證。請開啟 SAM；一次性工具已完成。','開啟 SAM');
+ try{e.Safari.open('scriptable:///run/SAM')}catch(err){await message(e,'安裝完成','請從 Scriptable 清單開啟 SAM。')}
+ return 'INSTALLED';
+}
+module.exports={main};
 
 }};
 const cache={};function require(k){if(!cache[k]){const m={exports:{}};cache[k]=m;modules[k](m,m.exports,require)}return cache[k].exports}
-const env={module,FileManager,Data,Request,Alert,WebView,Timer,Safari,Script,config,entryId:SAM_ENTRY_ID};await require("./installer").install(env,"test").catch(async e=>{const a=new Alert();a.title="安全停止";a.message=String(e.message);a.addAction("關閉");await a.presentAlert()}).finally(()=>Script.complete());
+const e={module,FileManager,Data,Request,Alert,Script,Safari,config,args,entryId:SAM_ENTRY_ID};try{await require("./setup").main(e)}catch(err){const a=new Alert();a.title="Setup 停止";a.message=String(err.message||err)+"\n請核對現況後再執行；未驗證成功不主動刪除 Setup。";a.addAction("關閉");await a.presentAlert()}finally{Script.complete()}
