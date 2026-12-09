@@ -1,6 +1,6 @@
 {
   "schema": "sam-component-index/v1",
-  "checkedAt": "2026-12-09T04:03:25.539Z",
+  "checkedAt": "2026-12-09T04:35:29.582Z",
   "registrySha256": "1501c91cfc87c1419e2c2467638cb567db4850a0f2872de42749ed2d222f6aa2",
   "entries": [
     {
@@ -38,23 +38,23 @@
         "repoId": 1483096369,
         "contract": "sam-component-artifact/v1",
         "channel": "test",
-        "version": "1.0.2",
-        "commit": "f2a54bd9ac645fd9949bb9e89ba776656d4f41e2",
-        "tag": "installer-component-test-v1.0.2",
-        "releaseId": 474664371,
+        "version": "1.0.3",
+        "commit": "c96443f313233f00caa113d0e7ed2c7fa1d98120",
+        "tag": "installer-component-test-v1.0.3",
+        "releaseId": 474687022,
         "artifact": {
-          "id": 853625983,
+          "id": 853726112,
           "name": "Installer.js",
-          "bytes": 25193,
-          "sha256": "427bdd24c957f6f068e0a81fc900707fc3eea95928af95ecb82f96f02531ece5",
-          "url": "https://github.com/s10459020/SAM/releases/download/installer-component-test-v1.0.2/Installer.js"
+          "bytes": 25249,
+          "sha256": "e329e293bdcdad6c6038c7b815d70751a8c74e20a362b559b361e869b9924bde",
+          "url": "https://github.com/s10459020/SAM/releases/download/installer-component-test-v1.0.3/Installer.js"
         },
         "manifest": {
-          "id": 853626056,
+          "id": 853726271,
           "name": "manifest.json",
           "bytes": 345,
-          "sha256": "8dec2f73ab10d1dc516fd05f63bd0bf721135a71e9cc77777a50068ff9971d4f",
-          "url": "https://github.com/s10459020/SAM/releases/download/installer-component-test-v1.0.2/manifest.json"
+          "sha256": "8ee957da7fac6bfb81f64a8a997024301efeb1ae63eb56314ff62250133a215a",
+          "url": "https://github.com/s10459020/SAM/releases/download/installer-component-test-v1.0.3/manifest.json"
         }
       }
     },
@@ -73,23 +73,23 @@
         "repoId": 1483096369,
         "contract": "scriptable-script/v1",
         "channel": "test",
-        "version": "0.4.2",
-        "commit": "f2a54bd9ac645fd9949bb9e89ba776656d4f41e2",
-        "tag": "sam-scriptable-test-v0.4.2",
-        "releaseId": 474664301,
+        "version": "0.4.3",
+        "commit": "c96443f313233f00caa113d0e7ed2c7fa1d98120",
+        "tag": "sam-scriptable-test-v0.4.3",
+        "releaseId": 474686927,
         "artifact": {
-          "id": 853625652,
+          "id": 853725624,
           "name": "SAM.js",
-          "bytes": 27032,
-          "sha256": "10c412f9be22208b836da3a39d4ef04d10801b3d5ccb2ee045efdcd6c5eb199f",
-          "url": "https://github.com/s10459020/SAM/releases/download/sam-scriptable-test-v0.4.2/SAM.js"
+          "bytes": 27088,
+          "sha256": "d8c1e1ed6ad455d2d39722702dc48671a3b6e6d60944e8699e2977670f5e5399",
+          "url": "https://github.com/s10459020/SAM/releases/download/sam-scriptable-test-v0.4.3/SAM.js"
         },
         "manifest": {
-          "id": 853625701,
+          "id": 853725709,
           "name": "manifest.json",
           "bytes": 274,
-          "sha256": "7ecc8855d6e76c79b73f066ba8297cbc6efac4a56a697e0aea295e376ea3301b",
-          "url": "https://github.com/s10459020/SAM/releases/download/sam-scriptable-test-v0.4.2/manifest.json"
+          "sha256": "aae72e5d486e9eb375d3940290081af92cbdb5b7bdfc25e172bc4cdba0770f80",
+          "url": "https://github.com/s10459020/SAM/releases/download/sam-scriptable-test-v0.4.3/manifest.json"
         }
       }
     },
@@ -108,23 +108,23 @@
         "repoId": 1481589629,
         "contract": "scriptable-script/v1",
         "channel": "test",
-        "version": "1.2.2",
-        "commit": "2ef22e59b599395eaa8251cc1d0f625980e316ef",
-        "tag": "moneywidget-scriptable-test-v1.2.2",
-        "releaseId": 474663182,
+        "version": "1.2.3",
+        "commit": "fceb789941f9ac3d436b421ae0752a1de413e827",
+        "tag": "moneywidget-scriptable-test-v1.2.3",
+        "releaseId": 474685120,
         "artifact": {
-          "id": 853620783,
+          "id": 853717482,
           "name": "MoneyWidget.js",
-          "bytes": 61643,
-          "sha256": "d49963aaa8cf50100a65c3985d5907a2721569608204467d56fbb274ec60fc33",
-          "url": "https://github.com/s10459020/MoneyWidget/releases/download/moneywidget-scriptable-test-v1.2.2/MoneyWidget.js"
+          "bytes": 61699,
+          "sha256": "edd42e375014d6f7a5fccc451926f73fee283ae26ffc6930461bcb059f01031d",
+          "url": "https://github.com/s10459020/MoneyWidget/releases/download/moneywidget-scriptable-test-v1.2.3/MoneyWidget.js"
         },
         "manifest": {
-          "id": 853620842,
+          "id": 853717545,
           "name": "manifest.json",
           "bytes": 290,
-          "sha256": "6c8062735cd5baf602d8dfa1383b6e94338cdc0a6df40d1b7e1a8e0ab5f44d23",
-          "url": "https://github.com/s10459020/MoneyWidget/releases/download/moneywidget-scriptable-test-v1.2.2/manifest.json"
+          "sha256": "ef2588df81dc744e167460bf1f4a733f6100e0d884270bc0b7ee23a771e69e34",
+          "url": "https://github.com/s10459020/MoneyWidget/releases/download/moneywidget-scriptable-test-v1.2.3/manifest.json"
         }
       }
     }
@@ -353,6 +353,81 @@
         "bytes": 290,
         "sha256": "6c8062735cd5baf602d8dfa1383b6e94338cdc0a6df40d1b7e1a8e0ab5f44d23",
         "url": "https://github.com/s10459020/MoneyWidget/releases/download/moneywidget-scriptable-test-v1.2.2/manifest.json"
+      }
+    },
+    "installer/test/1.0.3": {
+      "componentId": "installer",
+      "repo": "s10459020/SAM",
+      "repoId": 1483096369,
+      "contract": "sam-component-artifact/v1",
+      "channel": "test",
+      "version": "1.0.3",
+      "commit": "c96443f313233f00caa113d0e7ed2c7fa1d98120",
+      "tag": "installer-component-test-v1.0.3",
+      "releaseId": 474687022,
+      "artifact": {
+        "id": 853726112,
+        "name": "Installer.js",
+        "bytes": 25249,
+        "sha256": "e329e293bdcdad6c6038c7b815d70751a8c74e20a362b559b361e869b9924bde",
+        "url": "https://github.com/s10459020/SAM/releases/download/installer-component-test-v1.0.3/Installer.js"
+      },
+      "manifest": {
+        "id": 853726271,
+        "name": "manifest.json",
+        "bytes": 345,
+        "sha256": "8ee957da7fac6bfb81f64a8a997024301efeb1ae63eb56314ff62250133a215a",
+        "url": "https://github.com/s10459020/SAM/releases/download/installer-component-test-v1.0.3/manifest.json"
+      }
+    },
+    "sam/test/0.4.3": {
+      "componentId": "sam",
+      "repo": "s10459020/SAM",
+      "repoId": 1483096369,
+      "contract": "scriptable-script/v1",
+      "channel": "test",
+      "version": "0.4.3",
+      "commit": "c96443f313233f00caa113d0e7ed2c7fa1d98120",
+      "tag": "sam-scriptable-test-v0.4.3",
+      "releaseId": 474686927,
+      "artifact": {
+        "id": 853725624,
+        "name": "SAM.js",
+        "bytes": 27088,
+        "sha256": "d8c1e1ed6ad455d2d39722702dc48671a3b6e6d60944e8699e2977670f5e5399",
+        "url": "https://github.com/s10459020/SAM/releases/download/sam-scriptable-test-v0.4.3/SAM.js"
+      },
+      "manifest": {
+        "id": 853725709,
+        "name": "manifest.json",
+        "bytes": 274,
+        "sha256": "aae72e5d486e9eb375d3940290081af92cbdb5b7bdfc25e172bc4cdba0770f80",
+        "url": "https://github.com/s10459020/SAM/releases/download/sam-scriptable-test-v0.4.3/manifest.json"
+      }
+    },
+    "moneywidget/test/1.2.3": {
+      "componentId": "moneywidget",
+      "repo": "s10459020/MoneyWidget",
+      "repoId": 1481589629,
+      "contract": "scriptable-script/v1",
+      "channel": "test",
+      "version": "1.2.3",
+      "commit": "fceb789941f9ac3d436b421ae0752a1de413e827",
+      "tag": "moneywidget-scriptable-test-v1.2.3",
+      "releaseId": 474685120,
+      "artifact": {
+        "id": 853717482,
+        "name": "MoneyWidget.js",
+        "bytes": 61699,
+        "sha256": "edd42e375014d6f7a5fccc451926f73fee283ae26ffc6930461bcb059f01031d",
+        "url": "https://github.com/s10459020/MoneyWidget/releases/download/moneywidget-scriptable-test-v1.2.3/MoneyWidget.js"
+      },
+      "manifest": {
+        "id": 853717545,
+        "name": "manifest.json",
+        "bytes": 290,
+        "sha256": "ef2588df81dc744e167460bf1f4a733f6100e0d884270bc0b7ee23a771e69e34",
+        "url": "https://github.com/s10459020/MoneyWidget/releases/download/moneywidget-scriptable-test-v1.2.3/manifest.json"
       }
     }
   }

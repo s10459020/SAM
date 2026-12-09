@@ -1,4 +1,4 @@
-const MW_ENTRY_ID="ea4d9efe141867625b085c3049600f9cb2b4ef82a19bff3b2ff7fe3e115a186f";
+const MW_ENTRY_ID="9de28c15cf74601ea19e60bc9121c2eb1a8a52e420b04cbd4813171e59814572";
 const modules={"./engine":(module,exports,require)=>{
 'use strict';
 // MoneyWidget R2 M01, deterministic business engine. No IO, UI or platform commits.
@@ -325,7 +325,7 @@ module.exports={createData,nativeIO,session,validateFiles,pack,decode};
 'use strict';
 // Only recognize the platform's three ASCII icon metadata comment lines.
 // No arbitrary comment removal, trimming, newline conversion or executable changes.
-const ICON=/^\/\/ Variables used by Scriptable\.\r?\n\/\/ These must be at the very top of the file\. Do not edit\.\r?\n\/\/ icon-color: [a-z0-9-]{1,64}; icon-glyph: [a-z0-9-]{1,64};\r?\n(?:\r?\n)?/;
+const ICON=/^\/\/ Variables used by Scriptable\.\r?\n\/\/ These must be at the very top of the file\. Do not edit\.\r?\n\/\/ icon-color: [a-z0-9-]{1,64}; icon-glyph: (?:[a-z0-9-]{1,64}|sf:(?=[a-z0-9.-]{1,96};)[a-z0-9-]+(?:\.[a-z0-9-]+)*);\r?\n(?:\r?\n)?/;
 function body(raw){return raw.replace(ICON,'')}
 function verify(raw,id,name,hashText){const code=body(raw),prefix='const '+name+'="',marker=prefix+id+'";\n';if(!code.startsWith(marker))throw Error(name.replace('_ENTRY_ID','')+'_EXECUTION_CHANGED:'+(code.startsWith(prefix)?'MARKER_ID':'MARKER_MISSING'));const observed=hashText(prefix+'0'.repeat(64)+'";\n'+code.slice(marker.length));if(observed!==id)throw Error(name.replace('_ENTRY_ID','')+'_EXECUTION_CHANGED:BODY_DIGEST:'+observed.slice(0,12));return code}
 module.exports={body,verify};
