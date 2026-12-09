@@ -1,0 +1,20 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),{manage}=require('../sam/main-minimal');
+const sam={id:'sam',name:'SAM',file:'SAM.js'},mw={id:'moneywidget',name:'MoneyWidget',file:'MoneyWidget.js'};
+const target=(a,v)=>({appId:a.id,version:v});
+function fixture({initial='known',update=false,self=false,offline=false,mutate=false}={}){
+ const states={sam:{state:'known',version:'0.5.0',target:target(sam,'0.5.0'),snapshot:{entry:'s'}},moneywidget:{state:initial,version:'1.6.2',target:target(mw,'1.6.2'),snapshot:{entry:'m'}}};
+ const targets={sam:target(sam,self?'0.5.1':'0.5.0'),moneywidget:target(mw,update?'1.7.0':'1.6.2')},menus=[],opens=[],writes=[],requests=[],queue=[],files={};
+ const catalog={schema:'sam-catalog/v1',apps:[{...sam,repo:'s10459020/SAM',repoId:1483096369,contract:'scriptable-script/v1',channels:['test']},{...mw,repo:'s10459020/MoneyWidget',repoId:1481589629,contract:'scriptable-script/v1',channels:['test']}]};
+ files['/lib/SAM-catalog-R5-test.json']=JSON.stringify(catalog);
+ class Alert{constructor(){this.actions=[]}addAction(x){this.actions.push(x)}addCancelAction(){}async presentAlert(){menus.push({title:this.title,message:this.message,actions:this.actions});const pick=queue.shift();return this.actions.indexOf(pick)}}
+ const e={config:{runsInApp:true},Alert,FileManager:{local:()=>({libraryDirectory:()=>'/lib',joinPath:(a,b)=>a+'/'+b,fileExists:p=>Object.hasOwn(files,p),readString:p=>files[p],writeString:(p,s)=>files[p]=s})},Safari:{open:u=>opens.push(u)}};
+ const rt=()=>({guard(){},dep:{status:a=>states[a.id],deploy(a,t,b,o){assert.equal(o.confirmed,true);if(mutate)throw Error('CONFIRMATION_STALE');assert.deepEqual(o.expectedSnapshot,states[a.id].snapshot);writes.push(a.id);states[a.id]={state:'known',version:t.version,target:t,snapshot:{entry:'new'}}}},remote:{async catalog(){requests.push('catalog');if(offline)throw Error('OFFLINE');return catalog.apps},async latest(a){requests.push(a.id);return targets[a.id]},async fetch(a,t){requests.push('fetch-'+a.id);assert.deepEqual(t,targets[a.id]);return [1]}}});
+ return {e,rt,menus,opens,writes,requests,queue,run:()=>manage(e,{channel:'test',version:'0.5.0'},rt)}
+}
+test('automatic check; open one tap without WebView or close',async()=>{const f=fixture();f.queue.push('開啟 MoneyWidget');await f.run();assert.deepEqual(f.opens,['scriptable:///run/MoneyWidget']);assert.equal(f.menus.length,1);assert.equal(f.requests[0],'catalog');assert(!f.menus[0].actions.some(x=>/移除|重新安裝|檢查更新/.test(x)))});
+test('update then normal menu, no confirmation/result pages',async()=>{const f=fixture({update:true});f.queue.push('更新 MoneyWidget','開啟 MoneyWidget');await f.run();assert.deepEqual(f.writes,['moneywidget']);assert.equal(f.menus.length,2);assert.deepEqual(f.opens,['scriptable:///run/MoneyWidget'])});
+test('self update launches new SAM with no close dialog',async()=>{const f=fixture({self:true});f.queue.push('更新 SAM');await f.run();assert.deepEqual(f.writes,['sam']);assert.deepEqual(f.opens,['scriptable:///run/SAM']);assert.equal(f.menus.length,1)});
+test('offline cached verified app can still open; unknown cannot overwrite',async()=>{const f=fixture({offline:true});f.queue.push('開啟 MoneyWidget');await f.run();assert.equal(f.opens.length,1);const g=fixture({initial:'unknown',update:true});await g.run();assert(!g.menus[0].actions.some(x=>x.includes('MoneyWidget')));assert.equal(g.writes.length,0)});
+test('concurrent edit stops; cancellation writes nothing',async()=>{const f=fixture({update:true,mutate:true});f.queue.push('更新 MoneyWidget');await f.run();assert.equal(f.opens.length,0);assert.equal(f.menus[1].title,'操作停止');const g=fixture({update:true});await g.run();assert.equal(g.writes.length,0)});
+test('install uses one selection and returns directly to menu',async()=>{const f=fixture({initial:'absent'});f.queue.push('安裝 MoneyWidget','開啟 MoneyWidget');await f.run();assert.deepEqual(f.writes,['moneywidget']);assert.equal(f.menus.length,2);assert.equal(f.opens.length,1)});

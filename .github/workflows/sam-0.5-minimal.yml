@@ -1,0 +1,21 @@
+name: SAM 0.5 minimal candidate
+on:
+  push:
+    branches: [feature/sam-0.5-minimal]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify native menu and retain established deployment tests
+        working-directory: src/r5-test
+        run: |
+          set -euo pipefail
+          python3 build-minimal.py 0.5.0
+          SAM_BUILD_OUT=/tmp/sam-minimal-rebuild python3 build-minimal.py 0.5.0
+          cmp built-minimal/SAM.js /tmp/sam-minimal-rebuild/SAM.js
+          node --test tests/minimal-native.test.cjs
+          bash verify-candidate.sh "$GITHUB_SHA"
