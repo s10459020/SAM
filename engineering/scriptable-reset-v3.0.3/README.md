@@ -1,0 +1,2 @@
+# Scriptable Reset 3.0.3
+User-requested reset-return installation bridge. Existing download preserved for ordinary visits, reset=3.0.3 selects explicit native URL; fixed Test Installer 1.0.3 verified before staging, no overwrite or URL-supplied code, unknown actions rejected. 7/7 controlled checks; native URL handoff not yet verified. 12219 bytes SHA-256 46e1fbfdf02e2e54037d1c2aa4d48abc7e386125edeec7fafd547ae3abd1936c.
