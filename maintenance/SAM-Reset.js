@@ -1,30 +1,70 @@
-// SAM Reset v2.1.0 — one-time explicit maintenance only.
-const hashModule={exports:{}};((module)=>{
+// Scriptable Reset v3.0.1 — independent, manual filesystem reset.
 'use strict';
-// SHA-256 over exact byte arrays, no Node dependency.
-const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
-const R=(x,n)=>(x>>>n)|(x<<(32-n));
-function sha256(bytes){const a=Array.from(bytes);if(a.some(n=>!Number.isInteger(n)||n<0||n>255))throw Error('BYTES');const len=a.length*8;a.push(128);while(a.length%64!==56)a.push(0);const hi=Math.floor(len/4294967296),lo=len>>>0;for(const word of [hi,lo])for(let s=24;s>=0;s-=8)a.push((word>>>s)&255);const h=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19],w=new Int32Array(64);for(let j=0;j<a.length;j+=64){for(let i=0;i<16;i++){const k=j+i*4;w[i]=a[k]<<24|a[k+1]<<16|a[k+2]<<8|a[k+3]}for(let i=16;i<64;i++){const x=w[i-15],y=w[i-2];w[i]=(w[i-16]+(R(x,7)^R(x,18)^(x>>>3))+w[i-7]+(R(y,17)^R(y,19)^(y>>>10)))|0}let [A,B,C,D,E,F,G,H]=h;for(let i=0;i<64;i++){const t1=(H+(R(E,6)^R(E,11)^R(E,25))+((E&F)^(~E&G))+K[i]+w[i])|0,t2=((R(A,2)^R(A,13)^R(A,22))+((A&B)^(A&C)^(B&C)))|0;H=G;G=F;F=E;E=(D+t1)|0;D=C;C=B;B=A;A=(t1+t2)|0}for(const [i,x] of [A,B,C,D,E,F,G,H].entries())h[i]=(h[i]+x)|0}return h.map(x=>(x>>>0).toString(16).padStart(8,'0')).join('')}
-module.exports={sha256};
-
-})(hashModule);
-const resetModule={exports:{}};((module)=>{
-'use strict';
-const VERSION='2.1.0', WEBSITE='https://s10459020.github.io/SAM/#r5-product';
-const related=n=>/^(?:\.?SAM(?:[-_. ]|$)|\.?MoneyWidget(?:[-_. ]|$))/i.test(n);
-const valid=n=>typeof n==='string'&&n.length>0&&n!=='.'&&n!=='..'&&!/[\/\\\x00-\x1f]/.test(n);
+const VERSION='3.0.1';
 const need=(v,m)=>{if(!v)throw Error(m)};
-function roots(FileManager){const out=[],errors=[],seen=new Set();function add(fm,method,label,key){try{const dir=fm[method]();need(typeof dir==='string'&&dir&&dir!=='/'&&fm.fileExists(dir)&&fm.isDirectory(dir),'ROOT_UNAVAILABLE');need(!seen.has(dir),'ROOT_ALIAS');seen.add(dir);out.push({fm,dir,label,key})}catch(e){errors.push(label+': '+String(e.message||e))}}try{const fm=FileManager.local();for(const [m,l,k] of [['documentsDirectory','本機 Documents','doc'],['libraryDirectory','本機 Library','lib'],['temporaryDirectory','本機 Temporary','tmp'],['cacheDirectory','本機 Cache','cache']])add(fm,m,l,k)}catch(e){errors.push('本機: '+String(e.message||e))}try{add(FileManager.iCloud(),'documentsDirectory','iCloud Documents','cloud')}catch(e){errors.push('iCloud: '+String(e.message||e))}return {out,errors}}
-// Snapshot exact file bytes and directory membership; bounded, fail closed on unreadable data.
-function inspect(fm,p,hash){let nodes=0,total=0;const rows=[];function walk(q,rel,depth){need(depth<=12&&++nodes<=2048,'SCAN_LIMIT');need(fm.fileExists(q),'PATH_MISSING');if(fm.isDirectory(q)){rows.push([rel,'d']);for(const n of fm.listContents(q).sort()){need(valid(n),'PATH_NAME');walk(fm.joinPath(q,n),rel?rel+'/'+n:n,depth+1)}}else{const kb=fm.fileSize(q);need(Number.isFinite(kb)&&kb>=0&&kb<=2098,'FILE_LIMIT');const d=fm.read(q);need(d,'READ');const b=d.getBytes();const size=b.length;need(Number.isSafeInteger(size)&&size>=0&&size<=2097152&&total+size<=33554432,'FILE_LIMIT');need(fm.fileExists(q)&&!fm.isDirectory(q)&&fm.fileSize(q)===kb,'METADATA_CHANGED');total+=size;rows.push([rel,'f',size,hash(b)])}}walk(p,'',0);return {rows,nodes,total,digest:hash(Array.from(unescape(encodeURIComponent(JSON.stringify(rows))),c=>c.charCodeAt(0)))}}
-// Full project namespace, not all Scriptable storage. Only top-level names in the reserved
-// namespace are candidates; descendants of an approved project directory are included.
-function scan(FileManager,self,hash){const {out,errors}=roots(FileManager),targets=[],review=[],preserved=[],blocking=[];for(const r of out){try{for(const n of r.fm.listContents(r.dir).sort()){if(!valid(n)){errors.push(r.label+': PATH_NAME');continue}const p=r.fm.joinPath(r.dir,n),label=r.label+' / '+n;if(p===self){preserved.push(label);continue}if(!related(n))continue;if(self.startsWith(p+'/')||out.some(x=>x.dir===p||x.dir.startsWith(p+'/'))){blocking.push(label+': PROTECTED_ANCESTOR');continue}try{need(r.fm.fileExists(p),'LISTED_BUT_UNAVAILABLE');const isDir=r.fm.isDirectory(p),snap=inspect(r.fm,p,hash);targets.push({r,p,n,label,isDir,snap})}catch(e){blocking.push(label);errors.push(label+': '+String(e.message||e))}}}catch(e){errors.push(r.label+': '+String(e.message||e))}}return {targets,review,preserved,blocking,errors}}
-function signature(s){return JSON.stringify({targets:s.targets.map(t=>[t.p,t.isDir,t.snap.digest]).sort(),blocking:s.blocking.slice().sort(),preserved:s.preserved.slice().sort(),errors:s.errors.slice().sort()})}
-function execute(FileManager,self,hash,approved){const now=scan(FileManager,self,hash),removed=[],failed=[];const summary=(status,a)=>({schema:'sam-reset-result/v3',version:VERSION,scope:'SAM and MoneyWidget project filesystem namespaces',status,removed,failed,remaining:a.targets.map(t=>t.label),review:a.review,preserved:a.preserved,blocking:a.blocking,errors:a.errors,notInspected:['Keychain','WebView/IndexedDB','iOS widget configuration and system caches']});if(signature(now)!==signature(approved))return summary('CHANGED_REVIEW_AGAIN',now);if(!now.targets.length&&(now.errors.length||now.blocking.length))return summary('BLOCKED_BEFORE_DELETE',now);for(const t of now.targets){try{need(t.p!==self&&!self.startsWith(t.p+'/'),'SELF_PROTECTED');need(inspect(t.r.fm,t.p,hash).digest===t.snap.digest,'TARGET_CHANGED');t.r.fm.remove(t.p);need(!t.r.fm.fileExists(t.p),'REMOVE_NOT_CONFIRMED');removed.push(t.label)}catch(e){failed.push(t.label+': '+String(e.message||e))}}const after=scan(FileManager,self,hash);return summary(failed.length||after.targets.length||after.errors.length||after.blocking.length?'PARTIAL_OR_REVIEW_REQUIRED':'CLEAN_PROJECT_FILES',after)}
-const report=r=>JSON.stringify(r,null,2);
-async function main({FileManager,module,config,Alert,Pasteboard,Safari},hash){need(config.runsInApp===true&&!config.runsInWidget,'APP_ONLY');need(typeof module.filename==='string'&&module.filename.length>0,'SELF_UNKNOWN');const ask=async(title,message,actions)=>{const a=new Alert();a.title=title;a.message=message;for(const t of actions)a.addAction(t);a.addCancelAction('取消');return a.presentAlert()};if(await ask('SAM Reset '+VERSION,'全清 SAM 與 MoneyWidget：程式、帳本、設定、備份、測試及殘留檔案（含專案目錄全部內容）。先關閉相關執行、移除 Widget 並備份需要的資料。iCloud 刪除可能同步其他裝置。其他 Scriptable 程式與目前執行的 Reset 保留。',['檢查清除範圍'])!==0)return {status:'CANCELLED'};const plan=scan(FileManager,module.filename,hash);const preview=['將永久刪除：',...plan.targets.map(t=>t.label+' ['+t.snap.nodes+' 項, '+t.snap.total+' bytes]'),'保留的 Reset：',...plan.preserved,'無法清除：',...plan.blocking,...plan.errors,'不檢查 Keychain、WebView／IndexedDB 或系統設定。'].join('\n');if(await ask('全清預覽',preview,['確認範圍'])!==0)return {status:'CANCELLED'};const c=new Alert();c.title='確認永久刪除';c.message='永久刪除預覽中的 '+plan.targets.length+' 個專案檔案或目錄，包括所有測試帳本及備份。輸入 RESET 確認；未列入的項目不刪除。';c.addTextField('RESET','');c.addDestructiveAction('全部清除');c.addCancelAction('取消');if(await c.presentAlert()!==0||c.textFieldValue(0)!=='RESET')return {status:'CANCELLED'};const r=execute(FileManager,module.filename,hash,plan),ready=r.status==='CLEAN_PROJECT_FILES';const choice=await ask('SAM Reset 結果',report(r),ready?['複製結果','開啟全新安裝']:['複製結果']);if(choice===0)Pasteboard.copyString(report(r));if(choice===1&&ready)Safari.open(WEBSITE);return r}
-module.exports={VERSION,scan,execute,signature,main,report};
+const validName=n=>typeof n==='string'&&n.length>0&&n!=='.'&&n!=='..'&&!/[\/\\\x00-\x1f]/.test(n);
+const path=p=>{need(typeof p==='string'&&p.startsWith('/')&&p!=='/'&&!/[\\\x00-\x1f]/.test(p),'INVALID_PATH');const v=p.replace(/\/+$/,'');need(v&&v.slice(1).split('/').every(validName),'INVALID_PATH');return v};
+const inside=(p,r)=>p===r||p.startsWith(r+'/');
+function scan(FileManager,filename){
+ const self=path(filename),roots=[],errors=[],targets=[],seen=new Set();
+ function add(fm,method,label){try{const p=path(fm[method]());need(fm.fileExists(p)&&fm.isDirectory(p),'無法存取');if(!roots.some(r=>r.p===p))roots.push({fm,p,label})}catch(e){errors.push(label+'：'+String(e.message||e))}}
+ try{const fm=FileManager.local();for(const [m,l] of [['documentsDirectory','本機程式'],['libraryDirectory','本機資料'],['temporaryDirectory','暫存'],['cacheDirectory','快取']])add(fm,m,l)}catch(e){errors.push('本機：'+String(e.message||e))}
+ try{add(FileManager.iCloud(),'documentsDirectory','iCloud 程式與資料')}catch(e){errors.push('iCloud：'+String(e.message||e))}
+ const selfRoot=roots.find(r=>inside(self,r.p)&&self!==r.p);
+ let selfFound=false;
+ if(!selfRoot)errors.push('無法確認目前執行的 Reset 位置');
+ function walk(r,dir){let names;try{names=r.fm.listContents(dir);need(Array.isArray(names),'LIST');}catch(e){errors.push(r.label+' / '+dir+'：'+String(e.message||e));return}
+ for(const n of names.slice().sort()){if(!validName(n)){errors.push(r.label+'：無效檔名');continue}
+ let p;try{p=path(r.fm.joinPath(dir,n));need(p===dir+'/'+n,'PATH_BOUNDARY')}catch(e){errors.push(r.label+'：'+String(e.message||e));continue}
+ if(p===self){selfFound=true;continue}
+ if(roots.some(x=>x.p===p))continue;
+ if(self.startsWith(p+'/')||roots.some(x=>x.p.startsWith(p+'/'))){walk(r,p);continue}
+ if(seen.has(p))continue;seen.add(p);targets.push({fm:r.fm,p,parent:dir,n,label:r.label+' / '+p.slice(r.p.length+1)})
+ }}
+ for(const r of roots)walk(r,r.p);
+ if(!selfFound)errors.push('找不到目前執行的 Reset；不執行刪除');
+ return {roots,targets,errors,self,selfFound}
+}
+const signature=s=>JSON.stringify({roots:s.roots.map(r=>r.p).sort(),targets:s.targets.map(t=>t.p).sort(),errors:s.errors.slice().sort(),self:s.self,selfFound:s.selfFound});
+function execute(FileManager,filename,approved){
+ const now=scan(FileManager,filename),removed=[],failed=[];
+ const result=(status,a)=>({version:VERSION,status,removed,failed,remaining:a.targets.map(t=>t.label),errors:a.errors,retained:'目前執行的 Reset',notInspected:['Keychain','系統設定及未開放的應用程式資料']});
+ if(!now.selfFound||signature(now)!==signature(approved))return result('STOPPED_CHANGED',now);
+ for(const t of now.targets){try{need(t.p!==now.self&&!inside(now.self,t.p)&&!now.roots.some(r=>inside(r.p,t.p)),'PROTECTED');need(now.roots.some(r=>inside(t.p,r.p)&&t.p!==r.p),'BOUNDARY');if(t.fm.listContents(t.parent).includes(t.n))t.fm.remove(t.p);need(!t.fm.listContents(t.parent).includes(t.n),'仍存在');removed.push(t.label)}catch(e){failed.push(t.label+'：'+String(e.message||e))}}
+ const after=scan(FileManager,filename);return result(failed.length||after.targets.length||after.errors.length?'PARTIAL':'CLEAN_FILES',after)
+}
+// Noncanonical names enter migration only, never the destructive reset.
+const CANONICAL='Scriptable Reset.js';
+function migrate(F,filename){
+ const self=path(filename),parent=self.slice(0,self.lastIndexOf('/')),roots=[],seen=new Set();
+ for(const get of [()=>F.local(),()=>F.iCloud()]){
+  const fm=get(),root=path(fm.documentsDirectory());need(fm.fileExists(root)&&fm.isDirectory(root),'無法核對儲存位置，未更名。');
+  if(!seen.has(root)){seen.add(root);roots.push({fm,root})}
+ }
+ const matches=roots.filter(x=>x.root===parent&&x.fm.fileExists(self)&&!x.fm.isDirectory(self));need(matches.length===1,'無法確認目前腳本位置，未更名。');
+ const {fm,root}=matches[0],dest=fm.joinPath(root,CANONICAL);need(dest===root+'/'+CANONICAL&&self!==dest,'NAME_BOUNDARY');
+ for(const r of roots)need(!r.fm.listContents(r.root).some(n=>n.toLowerCase()===CANONICAL.toLowerCase()),'已存在 Scriptable Reset，未覆寫；請使用新版。');
+ const original=Array.from(fm.read(self).getBytes()),same=p=>{const b=Array.from(fm.read(p).getBytes());return b.length===original.length&&b.every((v,i)=>v===original[i])};
+ need(original.length>0&&!fm.fileExists(dest),'NAME_EXISTS');fm.copy(self,dest);
+ need(fm.fileExists(dest)&&!fm.isDirectory(dest)&&same(dest),'新版核對失敗；保留舊檔。');
+ need(fm.fileExists(self)&&same(self),'舊檔已變動；保留兩份。');
+ fm.remove(self);need(!fm.fileExists(self)&&fm.fileExists(dest)&&same(dest),'更名結果未確認；請核對腳本清單。');
+ return {status:'RENAMED'}
+}
+async function renameFlow(F,filename,Alert){
+ const a=new Alert();a.title='Scriptable Reset';a.message='將目前腳本更名為 Scriptable Reset。這次不清除其他資料。';a.addAction('更名');a.addCancelAction('取消');if(await a.presentAlert()!==0)return {status:'CANCELLED'};
+ const r=migrate(F,filename);const b=new Alert();b.title='更名完成';b.message='請回到 Scriptable，開啟 Scriptable Reset。';b.addAction('完成');await b.presentAlert();return r
+}
 
-})(resetModule);
-try{await resetModule.exports.main({FileManager,module,config,Alert,Pasteboard,Safari},hashModule.exports.sha256)}catch(e){const a=new Alert();a.title="SAM Reset 停止";a.message=String(e.message||e);a.addAction("關閉");await a.presentAlert()}finally{Script.complete()}
+async function main({FileManager,module,config,Alert,Pasteboard}){
+ need(config.runsInApp===true&&!config.runsInWidget,'請在 Scriptable 內執行');
+ if(path(module.filename).split('/').pop()!==CANONICAL)return renameFlow(FileManager,module.filename,Alert);
+ const plan=scan(FileManager,module.filename);
+ const a=new Alert();a.title='Scriptable Reset';a.message='永久刪除 Scriptable 本機及 iCloud 的所有可清除程式與資料（'+plan.targets.length+' 個檔案／目錄）。其他專案也會被刪除，iCloud 刪除可能同步至其他裝置。先停止其他執行、備份需要的資料。只保留目前這個 Reset。'+(plan.errors.length?'\n部分範圍無法檢查：'+plan.errors.length+' 項。':'');
+ if(!plan.selfFound){a.message='無法確認 Reset 位置，已停止。'+ '\n'+plan.errors.join('\n');a.addAction('關閉');await a.presentAlert();return {status:'STOPPED'}}
+ a.addDestructiveAction('全部清除');a.addCancelAction('取消');if(await a.presentAlert()!==0)return {status:'CANCELLED'};
+ const r=execute(FileManager,module.filename,plan),b=new Alert();b.title=r.status==='CLEAN_FILES'?'清除完成':r.status==='STOPPED_CHANGED'?'範圍變動，未清除':'清除未完整';
+ b.message='已清除 '+r.removed.length+' 項\n剩餘 '+r.remaining.length+' 項'+(r.failed.length||r.errors.length?'\n失敗／無法檢查 '+(r.failed.length+r.errors.length)+' 項':'')+'\n保留 Reset；不包含 Keychain 或系統設定。';
+ b.addAction('完成');if(r.status!=='CLEAN_FILES')b.addAction('複製詳細結果');if(await b.presentAlert()===1)Pasteboard.copyString(JSON.stringify(r,null,2));return r
+}
+try{await main({FileManager,module,config,Alert,Pasteboard})}catch(e){const a=new Alert();a.title='Reset 停止';a.message=String(e.message||e);a.addAction('關閉');await a.presentAlert()}finally{Script.complete()}

@@ -1,6 +1,6 @@
 {
-  "scope": "manual-sam-project-file-reset",
-  "version": "2.1.0",
-  "bytes": 8779,
-  "sha256": "a3f66778fe381d9a45f3c36346984a22d195275eb0a650452ef21052d8fed2f0"
+  "version": "3.0.1",
+  "scope": "all accessible Scriptable filesystem contents except running script; legacy names migrate first",
+  "bytes": 7285,
+  "sha256": "e276b0ca44a0328ab03e3ff825c71e005532513f43a1cfbe9e7f824ef76e628e"
 }

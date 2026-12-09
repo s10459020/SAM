@@ -1,6 +1,6 @@
-// Scriptable Reset v3.0.0 — independent, manual filesystem reset.
+// Scriptable Reset v3.0.1 — independent, manual filesystem reset.
 'use strict';
-const VERSION='3.0.0';
+const VERSION='3.0.1';
 const need=(v,m)=>{if(!v)throw Error(m)};
 const validName=n=>typeof n==='string'&&n.length>0&&n!=='.'&&n!=='..'&&!/[\/\\\x00-\x1f]/.test(n);
 const path=p=>{need(typeof p==='string'&&p.startsWith('/')&&p!=='/'&&!/[\\\x00-\x1f]/.test(p),'INVALID_PATH');const v=p.replace(/\/+$/,'');need(v&&v.slice(1).split('/').every(validName),'INVALID_PATH');return v};
@@ -33,8 +33,32 @@ function execute(FileManager,filename,approved){
  for(const t of now.targets){try{need(t.p!==now.self&&!inside(now.self,t.p)&&!now.roots.some(r=>inside(r.p,t.p)),'PROTECTED');need(now.roots.some(r=>inside(t.p,r.p)&&t.p!==r.p),'BOUNDARY');if(t.fm.listContents(t.parent).includes(t.n))t.fm.remove(t.p);need(!t.fm.listContents(t.parent).includes(t.n),'仍存在');removed.push(t.label)}catch(e){failed.push(t.label+'：'+String(e.message||e))}}
  const after=scan(FileManager,filename);return result(failed.length||after.targets.length||after.errors.length?'PARTIAL':'CLEAN_FILES',after)
 }
+// Noncanonical names enter migration only, never the destructive reset.
+const CANONICAL='Scriptable Reset.js';
+function migrate(F,filename){
+ const self=path(filename),parent=self.slice(0,self.lastIndexOf('/')),roots=[],seen=new Set();
+ for(const get of [()=>F.local(),()=>F.iCloud()]){
+  const fm=get(),root=path(fm.documentsDirectory());need(fm.fileExists(root)&&fm.isDirectory(root),'無法核對儲存位置，未更名。');
+  if(!seen.has(root)){seen.add(root);roots.push({fm,root})}
+ }
+ const matches=roots.filter(x=>x.root===parent&&x.fm.fileExists(self)&&!x.fm.isDirectory(self));need(matches.length===1,'無法確認目前腳本位置，未更名。');
+ const {fm,root}=matches[0],dest=fm.joinPath(root,CANONICAL);need(dest===root+'/'+CANONICAL&&self!==dest,'NAME_BOUNDARY');
+ for(const r of roots)need(!r.fm.listContents(r.root).some(n=>n.toLowerCase()===CANONICAL.toLowerCase()),'已存在 Scriptable Reset，未覆寫；請使用新版。');
+ const original=Array.from(fm.read(self).getBytes()),same=p=>{const b=Array.from(fm.read(p).getBytes());return b.length===original.length&&b.every((v,i)=>v===original[i])};
+ need(original.length>0&&!fm.fileExists(dest),'NAME_EXISTS');fm.copy(self,dest);
+ need(fm.fileExists(dest)&&!fm.isDirectory(dest)&&same(dest),'新版核對失敗；保留舊檔。');
+ need(fm.fileExists(self)&&same(self),'舊檔已變動；保留兩份。');
+ fm.remove(self);need(!fm.fileExists(self)&&fm.fileExists(dest)&&same(dest),'更名結果未確認；請核對腳本清單。');
+ return {status:'RENAMED'}
+}
+async function renameFlow(F,filename,Alert){
+ const a=new Alert();a.title='Scriptable Reset';a.message='將目前腳本更名為 Scriptable Reset。這次不清除其他資料。';a.addAction('更名');a.addCancelAction('取消');if(await a.presentAlert()!==0)return {status:'CANCELLED'};
+ const r=migrate(F,filename);const b=new Alert();b.title='更名完成';b.message='請回到 Scriptable，開啟 Scriptable Reset。';b.addAction('完成');await b.presentAlert();return r
+}
+
 async function main({FileManager,module,config,Alert,Pasteboard}){
  need(config.runsInApp===true&&!config.runsInWidget,'請在 Scriptable 內執行');
+ if(path(module.filename).split('/').pop()!==CANONICAL)return renameFlow(FileManager,module.filename,Alert);
  const plan=scan(FileManager,module.filename);
  const a=new Alert();a.title='Scriptable Reset';a.message='永久刪除 Scriptable 本機及 iCloud 的所有可清除程式與資料（'+plan.targets.length+' 個檔案／目錄）。其他專案也會被刪除，iCloud 刪除可能同步至其他裝置。先停止其他執行、備份需要的資料。只保留目前這個 Reset。'+(plan.errors.length?'\n部分範圍無法檢查：'+plan.errors.length+' 項。':'');
  if(!plan.selfFound){a.message='無法確認 Reset 位置，已停止。'+ '\n'+plan.errors.join('\n');a.addAction('關閉');await a.presentAlert();return {status:'STOPPED'}}
