@@ -1,0 +1,2 @@
+# Scriptable Reset 3.0.1
+Canonical script name Scriptable Reset.js. All old/noncanonical names enter a separate, user-confirmed migration, never the destructive reset. Snapshot bytes, copy/readback then remove source, no overwrite in either Documents root. Failed copy/removal reported; source retained when possible. Existing old URL compatibility carries exact same new code; old executable no longer served. 10 controlled fixture checks passed; native rename and import remain unverified. Bytes 7285; SHA-256 e276b0ca44a0328ab03e3ff825c71e005532513f43a1cfbe9e7f824ef76e628e.
