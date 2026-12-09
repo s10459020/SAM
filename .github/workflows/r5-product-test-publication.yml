@@ -15,6 +15,7 @@ jobs:
       - name: Verify complete coherent R5 Test product
         working-directory: src/r5-test
         run: |
+          set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 30 'https://github.com/s10459020/MoneyWidget/releases/download/moneywidget-scriptable-test-v1.2.1/MoneyWidget.js' -o /tmp/MoneyWidget.js
           echo 'c743255dd59814338c78e991f7e90fb2580df9878caf447a1218ce35e5794e82  /tmp/MoneyWidget.js' | sha256sum -c -
