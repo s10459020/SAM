@@ -1,6 +1,6 @@
 {
-  "version": "3.0.3",
-  "scope": "all accessible Scriptable filesystem contents except running script; successful reset opens installation homepage",
-  "bytes": 12219,
-  "sha256": "46e1fbfdf02e2e54037d1c2aa4d48abc7e386125edeec7fafd547ae3abd1936c"
+  "version": "4.0.0",
+  "scope": "all accessible Scriptable filesystem contents, including one-shot script; successful reset opens installation homepage",
+  "bytes": 6784,
+  "sha256": "926ea224a9cea1e1c660626a5ad91b88030d8006336cef90bd565114c5ade3c7"
 }

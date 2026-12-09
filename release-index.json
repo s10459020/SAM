@@ -1,6 +1,6 @@
 {
   "schema": "sam-component-index/v1",
-  "checkedAt": "2026-12-09T07:15:43.825Z",
+  "checkedAt": "2026-12-09T07:31:30.070Z",
   "registrySha256": "1501c91cfc87c1419e2c2467638cb567db4850a0f2872de42749ed2d222f6aa2",
   "entries": [
     {
@@ -38,23 +38,23 @@
         "repoId": 1483096369,
         "contract": "sam-component-artifact/v1",
         "channel": "test",
-        "version": "1.0.3",
-        "commit": "c96443f313233f00caa113d0e7ed2c7fa1d98120",
-        "tag": "installer-component-test-v1.0.3",
-        "releaseId": 474687022,
+        "version": "1.0.4",
+        "commit": "35b3d1f414c3a7ab4a1748bdbaa148988e3a04bd",
+        "tag": "installer-component-test-v1.0.4",
+        "releaseId": 474819167,
         "artifact": {
-          "id": 853726112,
+          "id": 854266479,
           "name": "Installer.js",
-          "bytes": 25249,
-          "sha256": "e329e293bdcdad6c6038c7b815d70751a8c74e20a362b559b361e869b9924bde",
-          "url": "https://github.com/s10459020/SAM/releases/download/installer-component-test-v1.0.3/Installer.js"
+          "bytes": 31590,
+          "sha256": "1f6a7f0a54be488419913825b6dbca9819b2ee877e95e1c6a194aa27ec52ee83",
+          "url": "https://github.com/s10459020/SAM/releases/download/installer-component-test-v1.0.4/Installer.js"
         },
         "manifest": {
-          "id": 853726271,
+          "id": 854266574,
           "name": "manifest.json",
           "bytes": 345,
-          "sha256": "8ee957da7fac6bfb81f64a8a997024301efeb1ae63eb56314ff62250133a215a",
-          "url": "https://github.com/s10459020/SAM/releases/download/installer-component-test-v1.0.3/manifest.json"
+          "sha256": "4220f33320b26f06067806bd7fd363c1a9d2a12852958c779560c50bcc975572",
+          "url": "https://github.com/s10459020/SAM/releases/download/installer-component-test-v1.0.4/manifest.json"
         }
       }
     },
@@ -478,6 +478,31 @@
         "bytes": 290,
         "sha256": "6dbbcb59c25b42537c37bfa89f531aa19d849a4b207a6f8335dd6682610f762d",
         "url": "https://github.com/s10459020/MoneyWidget/releases/download/moneywidget-scriptable-test-v1.5.0/manifest.json"
+      }
+    },
+    "installer/test/1.0.4": {
+      "componentId": "installer",
+      "repo": "s10459020/SAM",
+      "repoId": 1483096369,
+      "contract": "sam-component-artifact/v1",
+      "channel": "test",
+      "version": "1.0.4",
+      "commit": "35b3d1f414c3a7ab4a1748bdbaa148988e3a04bd",
+      "tag": "installer-component-test-v1.0.4",
+      "releaseId": 474819167,
+      "artifact": {
+        "id": 854266479,
+        "name": "Installer.js",
+        "bytes": 31590,
+        "sha256": "1f6a7f0a54be488419913825b6dbca9819b2ee877e95e1c6a194aa27ec52ee83",
+        "url": "https://github.com/s10459020/SAM/releases/download/installer-component-test-v1.0.4/Installer.js"
+      },
+      "manifest": {
+        "id": 854266574,
+        "name": "manifest.json",
+        "bytes": 345,
+        "sha256": "4220f33320b26f06067806bd7fd363c1a9d2a12852958c779560c50bcc975572",
+        "url": "https://github.com/s10459020/SAM/releases/download/installer-component-test-v1.0.4/manifest.json"
       }
     }
   }
