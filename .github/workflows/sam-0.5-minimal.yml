@@ -18,4 +18,6 @@ jobs:
           SAM_BUILD_OUT=/tmp/sam-minimal-rebuild python3 build-minimal.py 0.5.0
           cmp built-minimal/SAM.js /tmp/sam-minimal-rebuild/SAM.js
           node --test tests/minimal-native.test.cjs
+          node tests/minimal-bundle.cjs
+          SAM_TEST_CLOUD=1 node tests/minimal-bundle.cjs
           bash verify-candidate.sh "$GITHUB_SHA"
