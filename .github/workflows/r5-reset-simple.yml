@@ -1,0 +1,51 @@
+name: R5 Reset 2.0.1 and compact service center
+on:
+  push:
+    branches: [feature/r5-reset-simple-services]
+    paths: ['.github/workflows/r5-reset-simple.yml']
+permissions:
+  contents: write
+jobs:
+  stage:
+    if: github.repository == 's10459020/SAM'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PAGES_BASE: 2f11788cfd33990a0a0d2eae3d9717b5594e4a61
+      CANDIDATE: feature/r5-reset-simple-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify native KB metadata and independent cleanup regression
+        working-directory: engineering/r5-reset-v201
+        run: |
+          set -euo pipefail
+          python3 build.py
+          echo 'bac56e124b417f2a04e0f4124b2b9f5b2c1907bb75c6c564e452d3620cedf914  SAM-Reset.js' | sha256sum -c -
+          node --input-type=module --check < SAM-Reset.js
+          node reset.test.cjs | tee /tmp/reset-test
+          grep -Fx '18/18 PASS' /tmp/reset-test
+      - name: Build and verify compact service cards
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = "$PAGES_BASE"
+          test -z "$(git ls-remote origin refs/heads/$CANDIDATE)"
+          git worktree add --detach /tmp/cards-pages "$PAGES_BASE"
+          cp engineering/r5-reset-v201/SAM-Reset.js /tmp/cards-pages/maintenance/SAM-Reset.js
+          node src/r5-site/service-cards.test.cjs /tmp/cards-pages | tee /tmp/cards-test
+          grep -Fx '10/10 PASS' /tmp/cards-test
+          node src/r5-site/service-cards.cjs /tmp/cards-pages /tmp/cards-output
+          cp /tmp/cards-output/index.html /tmp/cards-pages/index.html
+          cp /tmp/cards-output/maintenance/reset.html /tmp/cards-pages/maintenance/reset.html
+          node src/r5-site/service-cards.cjs /tmp/cards-pages /tmp/cards-repeat
+          cmp /tmp/cards-repeat/index.html /tmp/cards-pages/index.html
+          cmp /tmp/cards-repeat/maintenance/reset.html /tmp/cards-pages/maintenance/reset.html
+          cd /tmp/cards-pages
+          git add index.html maintenance/reset.html maintenance/SAM-Reset.js
+          diff <(printf '%s\n' index.html maintenance/reset.html maintenance/SAM-Reset.js | sort) <(git diff --cached --name-only | sort)
+          sha256sum index.html maintenance/reset.html maintenance/SAM-Reset.js catalog.json test/module.js
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'R5 Reset 2.0.1 and compact three-service homepage'
+          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = "$PAGES_BASE"
+          git push origin "HEAD:refs/heads/$CANDIDATE"
+          echo "PAGES_CANDIDATE $(git rev-parse HEAD)"
