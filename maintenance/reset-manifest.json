@@ -1,5 +1,6 @@
 {
-  "scope": "manual-sam-test-reset",
-  "bytes": 5637,
-  "sha256": "c23de441b53949bbd4f403a5b226475a90cba8d758077a41005b28ceba8b2c7a"
+  "scope": "manual-sam-project-file-reset",
+  "version": "2.1.0",
+  "bytes": 8779,
+  "sha256": "a3f66778fe381d9a45f3c36346984a22d195275eb0a650452ef21052d8fed2f0"
 }
