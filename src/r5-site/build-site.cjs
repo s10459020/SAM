@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),cp=require('node:child_process');
 const {generate,request,identityKey,hash}=require('../r5-test/release-index.cjs'),{render,fromSnapshot,RESET}=require('./service-cards.cjs'),reg=require('../r5-test/components.json');
 const [out,prior]=process.argv.slice(2);
-const fixed={installer:'1.0.2',sam:'0.4.2',moneywidget:'1.2.2'};
+const fixed={installer:'1.0.3',sam:'0.4.3',moneywidget:'1.2.3'};
 async function transport(url,binary,max){try{return await request(url,binary,max)}catch(e){if(binary||!process.env.GH_TOKEN||new URL(url).hostname!=='api.github.com'||e.message!=='HTTP_403')throw e;console.log('PUBLIC_METADATA_HTTP_403: authenticated metadata fallback',new URL(url).pathname);const b=cp.execFileSync('gh',['api',url.replace('https://api.github.com/','')],{maxBuffer:max+1});assert(b.length>0&&b.length<=max);return b}}
 (async()=>{assert(out&&prior);const previous=JSON.parse(fs.readFileSync(path.join(prior,'release-index.json'))),reset=fs.readFileSync(path.join(prior,'maintenance/SAM-Reset.js'));assert.equal(hash(reset),RESET.sha256);
 const result=await generate(reg,{transport,previous});assert(!result.index.entries.some(e=>e.status==='unverified'),'public source verification incomplete');const payloads=new Map();for(const e of result.index.entries.filter(e=>e.status==='verified')){if(e.channel==='test'&&fixed[e.componentId])assert.equal(e.target.version,fixed[e.componentId]);payloads.set(e.componentId+'/'+e.channel,result.payloads.get(identityKey(e.target)))}for(const id of Object.keys(fixed))assert(payloads.has(id+'/test'),id);
