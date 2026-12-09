@@ -1,0 +1,40 @@
+name: R5 service cards live verification
+on:
+  push:
+    branches: [feature/r5-service-cards]
+    paths: ['.github/workflows/r5-service-cards-public.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify public service cards and preserved product entry
+        run: |
+          set -euo pipefail
+          d=$(mktemp -d)
+          mkdir -p "$d/maintenance" "$d/test"
+          base=https://s10459020.github.io/SAM
+          cd "$d"
+          ok=0
+          for i in 1 2 3 4 5 6; do
+            if curl --fail --silent --show-error --max-time 15 --proto '=https' -H 'Cache-Control: no-cache' "$base/index.html" -o index.html && echo '288f54b241232ff4c33c930965620146a72eb167e379e36be23ec50c0af2f781  index.html' | sha256sum -c -; then ok=1; break; fi
+            if [ "$i" -lt 6 ]; then sleep 10; fi
+          done
+          test "$ok" = 1
+          for f in maintenance/reset.html maintenance/SAM-Reset.js catalog.json test/module.js components.json release-index.json; do
+            curl --fail --silent --show-error --max-time 20 --proto '=https' "$base/$f" -o "$f"
+          done
+          sha256sum -c <<'HASHES'
+          3ee874fa51df0a1610c10bc5583f2a1276c47f35339e0a02a2d78fb7db8dcafa  maintenance/reset.html
+          61a407a82de828d1b13280ff86257de0f9cc763c719fd023a9a35de5327627c5  maintenance/SAM-Reset.js
+          c81c5f6b060f91ad5fc56f46d50f721896d151ac0fda618e7912901838e08455  catalog.json
+          ae2000a6b8e4b7e032619d93d418f36216eba4d90050da1a875a94c78b67361b  test/module.js
+          HASHES
+          node "$GITHUB_WORKSPACE/src/r5-site/service-cards.test.cjs" "$d"
+          node "$GITHUB_WORKSPACE/src/r5-site/service-cards.cjs" "$d" "$d/rebuild"
+          cmp index.html rebuild/index.html
+          cmp maintenance/reset.html rebuild/maintenance/reset.html
+          echo 'PASS anonymous service center and exact deterministic rebuild'
