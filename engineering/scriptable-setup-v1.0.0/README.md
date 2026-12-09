@@ -1,0 +1,2 @@
+# Scriptable Setup 1.0.0
+Single copy/open entry; select install/update, reset and reinstall, or reset only. Reuses existing source verification and deployment transactions. Reinstall prefetches and verifies before destructive confirmation. Self cleanup only after verified completion, including arbitrary temporary names; canonical SAM replaces itself. Legacy download URLs deliver identical Setup bytes. Test channel only. Native iOS handoff and self removal require device acceptance. Keychain and system settings not reset.

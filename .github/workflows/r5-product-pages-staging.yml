@@ -11,34 +11,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
-      PAGES_BASE: 154d6d6fc8bad9416eac0a3e99314b94e2baf6c5
-      CANDIDATE: feature/scriptable-reset-4.0.0-pages
+      PAGES_BASE: 49d8f04498d5f5073bac809845def85340989738
+      CANDIDATE: feature/scriptable-setup-1.0.0-pages
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Verify latest published product and build installation site
+      - name: Build and test the unified Setup
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 src/r5-site/build-setup.py /tmp/Scriptable-Setup.js
+          node src/r5-site/setup.test.cjs /tmp/Scriptable-Setup.js
           test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = "$PAGES_BASE"
           test -z "$(git ls-remote origin refs/heads/$CANDIDATE)"
           git worktree add --detach /tmp/sam-pages "$PAGES_BASE"
-          node src/r5-site/build-site.cjs /tmp/sam-site /tmp/sam-pages 'engineering/scriptable-reset-v4.0.0/Scriptable Reset.js'
-          node src/r5-site/service-cards.test.cjs /tmp/sam-site
-          node - <<'JS'
-          const assert=require('node:assert/strict'),i=require('/tmp/sam-site/release-index.json');for(const [id,v] of Object.entries({installer:'1.0.4',sam:'0.4.4',moneywidget:'1.5.0'})){const e=i.entries.find(e=>e.componentId===id&&e.channel==='test');assert.equal(e.status,'verified');assert.equal(e.target.version,v);console.log(id,v,e.target.artifact.sha256)}
-          JS
-      - name: Stage exact installation files without changing live Pages
+          node src/r5-site/setup-site.cjs /tmp/sam-site /tmp/sam-pages /tmp/Scriptable-Setup.js
+          node src/r5-site/setup-site.test.cjs /tmp/sam-site
+      - name: Stage verified website
         run: |
           set -euo pipefail
-          files=(index.html maintenance/reset.html components.json catalog.json release-index.json install/SAM.js 'install/Scriptable Reset.js' 'install/SAM Reset.js' install/MoneyWidget.js maintenance/Scriptable-Reset.js maintenance/SAM-Reset.js maintenance/reset-manifest.json maintenance/scriptable-reset-manifest.json)
-          for f in "${files[@]}"; do cp -- "/tmp/sam-site/$f" "/tmp/sam-pages/$f"; done
+          cp -a /tmp/sam-site/. /tmp/sam-pages/
           cd /tmp/sam-pages
-          git add -- "${files[@]}"
-          sha256sum "${files[@]}"
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Synchronize verified latest Test releases and Scriptable Reset 4.0.0'
+          git add --all
+          git diff --cached --name-only
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Unified Scriptable Setup 1.0.0'
           test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = "$PAGES_BASE"
           git push origin "HEAD:refs/heads/$CANDIDATE"
           echo "PAGES_CANDIDATE $(git rev-parse HEAD)"
