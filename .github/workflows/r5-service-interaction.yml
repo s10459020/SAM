@@ -1,0 +1,41 @@
+name: R5 shared service interaction verification
+on:
+  push:
+    branches: [feature/r5-service-interaction-contract]
+    paths: ['.github/workflows/r5-service-interaction.yml']
+permissions:
+  contents: write
+jobs:
+  stage:
+    if: github.repository == 's10459020/SAM'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PAGES_BASE: 57469aad303077bf52dcd908840bccc81220ea6c
+      CANDIDATE: feature/r5-service-interaction-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build and verify consistent services from fixed published artifacts
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = "$PAGES_BASE"
+          test -z "$(git ls-remote origin refs/heads/$CANDIDATE)"
+          git worktree add --detach /tmp/cards-pages "$PAGES_BASE"
+          node src/r5-site/service-cards.test.cjs /tmp/cards-pages | tee /tmp/cards-test
+          grep -Fx '16/16 PASS' /tmp/cards-test
+          node src/r5-site/service-cards.cjs /tmp/cards-pages /tmp/cards-output
+          cp /tmp/cards-output/index.html /tmp/cards-pages/index.html
+          cp /tmp/cards-output/maintenance/reset.html /tmp/cards-pages/maintenance/reset.html
+          node src/r5-site/service-cards.cjs /tmp/cards-pages /tmp/cards-repeat
+          cmp /tmp/cards-repeat/index.html /tmp/cards-pages/index.html
+          cmp /tmp/cards-repeat/maintenance/reset.html /tmp/cards-pages/maintenance/reset.html
+          cd /tmp/cards-pages
+          git add index.html maintenance/reset.html
+          diff <(printf '%s\n' index.html maintenance/reset.html | sort) <(git diff --cached --name-only | sort)
+          sha256sum index.html maintenance/reset.html maintenance/SAM-Reset.js catalog.json test/module.js
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Apply consistent Scriptable add, edit and run actions'
+          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = "$PAGES_BASE"
+          git push origin "HEAD:refs/heads/$CANDIDATE"
+          echo "PAGES_CANDIDATE $(git rev-parse HEAD)"
