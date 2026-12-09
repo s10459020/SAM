@@ -17,8 +17,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 30 'https://github.com/s10459020/MoneyWidget/releases/download/moneywidget-scriptable-test-v1.4.2/MoneyWidget.js' -o /tmp/MoneyWidget.js
-          echo '5b45541d9fc2cc4d4d72b25d8c09c195a67e350f3d997bd0fab399eefdd0f505  /tmp/MoneyWidget.js' | sha256sum -c -
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 30 'https://github.com/s10459020/MoneyWidget/releases/download/moneywidget-scriptable-test-v1.5.0/MoneyWidget.js' -o /tmp/MoneyWidget.js
+          echo '1bf6a15140eb1b6cd660fa6fbf8e0755e864f4081dcf0b9d6fe76ca9454c574a  /tmp/MoneyWidget.js' | sha256sum -c -
           SAM_TEST_NATIVE_HEADER=1 SAM_MW_ARTIFACT=/tmp/MoneyWidget.js bash verify-candidate.sh "$GITHUB_SHA" | tee /tmp/chain.log
           grep -F 'PASS FULL_CHAIN local actual MoneyWidget' /tmp/chain.log
           grep -F 'PASS FULL_CHAIN iCloud actual MoneyWidget' /tmp/chain.log
@@ -37,5 +37,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 src/r5-test/stage-release.py --sam-version 0.4.4 --installer-version 1.0.3 --commit "$GITHUB_SHA" --out /tmp/r5-stage
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/sam --tag sam-scriptable-test-v0.4.4
+          python3 src/r5-test/stage-release.py --sam-version 0.4.4 --installer-version 1.0.4 --commit "$GITHUB_SHA" --out /tmp/r5-stage
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/installer --tag installer-component-test-v1.0.4
