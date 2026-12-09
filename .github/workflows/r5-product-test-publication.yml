@@ -17,11 +17,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 30 'https://github.com/s10459020/MoneyWidget/releases/download/moneywidget-scriptable-test-v1.2.3/MoneyWidget.js' -o /tmp/MoneyWidget.js
-          echo 'edd42e375014d6f7a5fccc451926f73fee283ae26ffc6930461bcb059f01031d  /tmp/MoneyWidget.js' | sha256sum -c -
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 30 'https://github.com/s10459020/MoneyWidget/releases/download/moneywidget-scriptable-test-v1.4.1/MoneyWidget.js' -o /tmp/MoneyWidget.js
+          echo '8343149ee5b450c8fa81534530cecb62fe3cb10c77a299011abb2de88b716f4b  /tmp/MoneyWidget.js' | sha256sum -c -
           SAM_TEST_NATIVE_HEADER=1 SAM_MW_ARTIFACT=/tmp/MoneyWidget.js bash verify-candidate.sh "$GITHUB_SHA" | tee /tmp/chain.log
           grep -F 'PASS FULL_CHAIN local actual MoneyWidget' /tmp/chain.log
           grep -F 'PASS FULL_CHAIN iCloud actual MoneyWidget' /tmp/chain.log
+          node --test tests/minimal-ui.test.cjs
   publish:
     needs: verify
     if: github.repository == 's10459020/SAM' && github.ref == 'refs/heads/develop'
@@ -36,26 +37,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 src/r5-test/stage-release.py --sam-version 0.4.3 --installer-version 1.0.3 --commit "$GITHUB_SHA" --out /tmp/r5-stage
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/sam --tag sam-scriptable-test-v0.4.3
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/installer --tag installer-component-test-v1.0.3
-      - name: Stage compact website from exact published Test releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          base=df85e6d94c64e323de1cb0b17ed4543e0e609676
-          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = "$base"
-          git fetch origin "$base"
-          git worktree add --detach /tmp/r5-pages "$base"
-          node src/r5-site/build-site.cjs /tmp/r5-site /tmp/r5-pages
-          node src/r5-site/service-cards.test.cjs /tmp/r5-site
-          files=(index.html maintenance/reset.html components.json catalog.json release-index.json install/SAM.js 'install/SAM Reset.js' install/MoneyWidget.js)
-          for f in "${files[@]}"; do cp "/tmp/r5-site/$f" "/tmp/r5-pages/$f"; done
-          cd /tmp/r5-pages
-          git add -- "${files[@]}"
-          sha256sum "${files[@]}"
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'R5 complete Test use chain and v6 static service delivery'
-          test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = "$base"
-          git push origin "HEAD:refs/heads/feature/r5-sf-symbol-identity-pages"
-          echo "PAGES_CANDIDATE $(git rev-parse HEAD)"
+          python3 src/r5-test/stage-release.py --sam-version 0.4.4 --installer-version 1.0.3 --commit "$GITHUB_SHA" --out /tmp/r5-stage
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/sam --tag sam-scriptable-test-v0.4.4
