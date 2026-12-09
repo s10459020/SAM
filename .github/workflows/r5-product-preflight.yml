@@ -1,7 +1,7 @@
 name: R5 product Test admission preflight
 on:
   push:
-    branches: [feature/r5-product-test]
+    branches: [feature/r5-product-test, feature/r5-use-chain]
     paths: ['src/r5-test/**', '.github/workflows/r5-product-preflight.yml']
 permissions:
   contents: read
