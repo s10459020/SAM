@@ -1,0 +1,2 @@
+# Scriptable Reset 3.0.2
+Successful full file reset immediately opens installation homepage. Cancellation, changed targets and partial failure do not open it. 4/4 controlled cases passed, native Safari handoff unverified. Bytes 7369; SHA-256 1b5a072bc3afb5e0ebc557ebce36fba0a7dd2fb6dffc0f4bb83d08d2455c5c68. Homepage generator verifies latest Test Releases and preserves v6 physical installation contract.

@@ -11,42 +11,34 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
-      PAGES_BASE: 46892c6182a036d06680c14fb18703b22ba499be
-      CANDIDATE: feature/r5-product-pages
+      PAGES_BASE: 703b53c1451454765d7c76846943aa0c07e68589
+      CANDIDATE: feature/scriptable-reset-3.0.2-pages
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Build real website from anonymous Releases and validate legacy transition
+      - name: Verify latest published product and build installation site
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = "$PAGES_BASE"
           test -z "$(git ls-remote origin refs/heads/$CANDIDATE)"
-          git worktree add --detach /tmp/sam-legacy "$PAGES_BASE"
-          node src/r5-site/build-site.cjs /tmp/sam-site /tmp/sam-legacy
-          node src/r5-site/transition.test.cjs src/r5-test /tmp/sam-legacy /tmp/sam-site/_verified /tmp/sam-site/_verified/moneywidget | tee /tmp/transition.log
-          grep -F '7/7 one-time transition cases' /tmp/transition.log
-          python3 src/r5-site/build-carrier.py src/r5-test /tmp/sam-legacy /tmp/sam-site "$GITHUB_SHA"
+          git worktree add --detach /tmp/sam-pages "$PAGES_BASE"
+          node src/r5-site/build-site.cjs /tmp/sam-site /tmp/sam-pages 'engineering/scriptable-reset-v3.0.2/Scriptable Reset.js'
+          node src/r5-site/service-cards.test.cjs /tmp/sam-site
           node - <<'JS'
-          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
-          const old=fs.readFileSync('/tmp/sam-legacy/test/module.js','utf8'),src=fs.readFileSync('/tmp/sam-site/test/module.js','utf8'),m=require('/tmp/sam-site/test/module-manifest.json');
-          assert(src.endsWith(old+'\n}\n'));assert(m.version===14&&m.bytes===Buffer.byteLength(src)&&m.sha256===crypto.createHash('sha256').update(src).digest('hex'));
-          new Function(...['module','WebView','Timer','Request','Data','FileManager','UUID','importModule','config','Script','ListWidget','Pasteboard','Alert','Safari','args','samUpdate'],'return (async()=>{\n'+src+'\n})();');
-          console.log('PASS carrier compilation and exact v13 branch');
+          const assert=require('node:assert/strict'),i=require('/tmp/sam-site/release-index.json');for(const [id,v] of Object.entries({installer:'1.0.3',sam:'0.4.4',moneywidget:'1.5.0'})){const e=i.entries.find(e=>e.componentId===id&&e.channel==='test');assert.equal(e.status,'verified');assert.equal(e.target.version,v);console.log(id,v,e.target.artifact.sha256)}
           JS
-      - name: Save coherent website candidate branch without changing live Pages
+      - name: Stage exact installation files without changing live Pages
         run: |
           set -euo pipefail
-          files=(index.html legacy.html components.json catalog.json release-index.json test/module.js test/module-manifest.json)
-          for f in "${files[@]}"; do cp -- "/tmp/sam-site/$f" "/tmp/sam-legacy/$f"; done
-          cd /tmp/sam-legacy
+          files=(index.html maintenance/reset.html components.json catalog.json release-index.json install/SAM.js 'install/Scriptable Reset.js' 'install/SAM Reset.js' install/MoneyWidget.js maintenance/Scriptable-Reset.js maintenance/SAM-Reset.js maintenance/reset-manifest.json maintenance/scriptable-reset-manifest.json)
+          for f in "${files[@]}"; do cp -- "/tmp/sam-site/$f" "/tmp/sam-pages/$f"; done
+          cd /tmp/sam-pages
           git add -- "${files[@]}"
-          diff <(printf '%s\n' "${files[@]}" | sort) <(git diff --cached --name-only | sort)
-          echo '0369cf67f6523b3c530e83af2340df4efd6690d15b0c8d83204e9d503e7d4ec3  test/SAM.js' | sha256sum -c -
-          echo 'c23de441b53949bbd4f403a5b226475a90cba8d758077a41005b28ceba8b2c7a  maintenance/SAM-Reset.js' | sha256sum -c -
           sha256sum "${files[@]}"
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'R5 verified product website and one-time legacy Test transition'
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Synchronize verified latest Test releases and Scriptable Reset 3.0.2'
           test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = "$PAGES_BASE"
           git push origin "HEAD:refs/heads/$CANDIDATE"
           echo "PAGES_CANDIDATE $(git rev-parse HEAD)"
