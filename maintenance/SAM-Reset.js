@@ -1,6 +1,6 @@
-// Scriptable Reset v3.0.1 — independent, manual filesystem reset.
+// Scriptable Reset v3.0.2 — independent, manual filesystem reset.
 'use strict';
-const VERSION='3.0.1';
+const VERSION='3.0.2';
 const need=(v,m)=>{if(!v)throw Error(m)};
 const validName=n=>typeof n==='string'&&n.length>0&&n!=='.'&&n!=='..'&&!/[\/\\\x00-\x1f]/.test(n);
 const path=p=>{need(typeof p==='string'&&p.startsWith('/')&&p!=='/'&&!/[\\\x00-\x1f]/.test(p),'INVALID_PATH');const v=p.replace(/\/+$/,'');need(v&&v.slice(1).split('/').every(validName),'INVALID_PATH');return v};
@@ -56,7 +56,7 @@ async function renameFlow(F,filename,Alert){
  const r=migrate(F,filename);const b=new Alert();b.title='更名完成';b.message='請回到 Scriptable，開啟 Scriptable Reset。';b.addAction('完成');await b.presentAlert();return r
 }
 
-async function main({FileManager,module,config,Alert,Pasteboard}){
+async function main({FileManager,module,config,Alert,Pasteboard,Safari}){
  need(config.runsInApp===true&&!config.runsInWidget,'請在 Scriptable 內執行');
  if(path(module.filename).split('/').pop()!==CANONICAL)return renameFlow(FileManager,module.filename,Alert);
  const plan=scan(FileManager,module.filename);
@@ -65,6 +65,6 @@ async function main({FileManager,module,config,Alert,Pasteboard}){
  a.addDestructiveAction('全部清除');a.addCancelAction('取消');if(await a.presentAlert()!==0)return {status:'CANCELLED'};
  const r=execute(FileManager,module.filename,plan),b=new Alert();b.title=r.status==='CLEAN_FILES'?'清除完成':r.status==='STOPPED_CHANGED'?'範圍變動，未清除':'清除未完整';
  b.message='已清除 '+r.removed.length+' 項\n剩餘 '+r.remaining.length+' 項'+(r.failed.length||r.errors.length?'\n失敗／無法檢查 '+(r.failed.length+r.errors.length)+' 項':'')+'\n保留 Reset；不包含 Keychain 或系統設定。';
- b.addAction('完成');if(r.status!=='CLEAN_FILES')b.addAction('複製詳細結果');if(await b.presentAlert()===1)Pasteboard.copyString(JSON.stringify(r,null,2));return r
+ if(r.status==='CLEAN_FILES'){Safari.open('https://s10459020.github.io/SAM/?reset=3.0.2');return r}b.addAction('完成');b.addAction('複製詳細結果');if(await b.presentAlert()===1)Pasteboard.copyString(JSON.stringify(r,null,2));return r
 }
-try{await main({FileManager,module,config,Alert,Pasteboard})}catch(e){const a=new Alert();a.title='Reset 停止';a.message=String(e.message||e);a.addAction('關閉');await a.presentAlert()}finally{Script.complete()}
+try{await main({FileManager,module,config,Alert,Pasteboard,Safari})}catch(e){const a=new Alert();a.title='Reset 停止';a.message=String(e.message||e);a.addAction('關閉');await a.presentAlert()}finally{Script.complete()}

@@ -1,6 +1,6 @@
 {
-  "version": "3.0.1",
-  "scope": "all accessible Scriptable filesystem contents except running script; legacy names migrate first",
-  "bytes": 7285,
-  "sha256": "e276b0ca44a0328ab03e3ff825c71e005532513f43a1cfbe9e7f824ef76e628e"
+  "version": "3.0.2",
+  "scope": "all accessible Scriptable filesystem contents except running script; successful reset opens installation homepage",
+  "bytes": 7369,
+  "sha256": "1b5a072bc3afb5e0ebc557ebce36fba0a7dd2fb6dffc0f4bb83d08d2455c5c68"
 }
