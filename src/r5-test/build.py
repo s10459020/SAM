@@ -12,8 +12,8 @@ def build(root,names,entry,file):
  (out/file).write_text(code.replace('0'*64,token,1))
 common='const env={module,FileManager,Data,Request,Alert,WebView,Timer,Safari,Script,config,entryId:SAM_ENTRY_ID};'
 end='.catch(async e=>{const a=new Alert();a.title="安全停止";a.message=String(e.message);a.addAction("關閉");await a.presentAlert()}).finally(()=>Script.complete());'
-build('sam',['sha256','source','deploy','runtime','ui','installer'],common+'await require("./installer").install(env,"test")'+end,'Installer.js')
-build('sam',['sha256','source','deploy','runtime','ui','main'],common+'await require("./main").manage(env,'+json.dumps(identity)+')'+end,'SAM.js')
+build('sam',['sha256','source','script-body','deploy','runtime','ui','installer'],common+'await require("./installer").install(env,"test")'+end,'Installer.js')
+build('sam',['sha256','source','script-body','deploy','runtime','ui','main'],common+'await require("./main").manage(env,'+json.dumps(identity)+')'+end,'SAM.js')
 # Candidate manifests intentionally no Git commit/version tag until actual release.
 for n in ['Installer.js','SAM.js']:
  b=(out/n).read_bytes();print(n,len(b),hashlib.sha256(b).hexdigest())

@@ -36,15 +36,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 src/r5-test/stage-release.py --sam-version 0.4.1 --installer-version 1.0.1 --commit "$GITHUB_SHA" --out /tmp/r5-stage
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/sam --tag sam-scriptable-test-v0.4.1
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/installer --tag installer-component-test-v1.0.1
+          python3 src/r5-test/stage-release.py --sam-version 0.4.2 --installer-version 1.0.2 --commit "$GITHUB_SHA" --out /tmp/r5-stage
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/sam --tag sam-scriptable-test-v0.4.2
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/installer --tag installer-component-test-v1.0.2
       - name: Stage compact website from exact published Test releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          base=5a4ca058c8b50a892aac2e7e570918a07931199f
+          base=fab20484b50349606e65a1a667599a21ea391dbf
           test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = "$base"
           git fetch origin "$base"
           git worktree add --detach /tmp/r5-pages "$base"
@@ -57,5 +57,5 @@ jobs:
           sha256sum "${files[@]}"
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'R5 complete Test use chain and v6 static service delivery'
           test "$(git ls-remote origin refs/heads/gh-pages | cut -f1)" = "$base"
-          git push origin "HEAD:refs/heads/feature/r5-use-chain-pages"
+          git push origin "HEAD:refs/heads/feature/r5-execution-identity-pages"
           echo "PAGES_CANDIDATE $(git rev-parse HEAD)"
