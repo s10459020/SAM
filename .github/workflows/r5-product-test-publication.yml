@@ -14,19 +14,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify current manager and Debug, stage exact tested scripts
+      - name: Verify minimal GUI manager, stage exact tested script
         working-directory: src/r5-test
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python3 build-minimal.py 0.5.1
-          node --test tests/minimal-native.test.cjs tests/debug-speed.test.cjs
+          python3 build-minimal.py 0.5.2
+          node --test tests/minimal-native.test.cjs
           node tests/minimal-bundle.cjs
           SAM_TEST_CLOUD=1 node tests/minimal-bundle.cjs
           python3 - <<'PY'
           from pathlib import Path
           import os, json, hashlib
-          for ident, name, version, source in [('sam','SAM.js','0.5.1','built-minimal/SAM.js'),('debug','Debug.js','0.1.0','debug/Debug.js')]:
+          for ident, name, version, source in [('sam','SAM.js','0.5.2','built-minimal/SAM.js')]:
               b=Path(source).read_bytes()
               assert 0<len(b)<=262144
               d=Path('/tmp/r5-stage')/ident
@@ -36,7 +36,7 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: sam-debug-verified
+          name: sam-gui-verified
           path: /tmp/r5-stage/
           if-no-files-found: error
           retention-days: 7
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Publish exact verified Debug and SAM Test artifacts
+      - name: Publish exact verified SAM Test artifact
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -60,7 +60,6 @@ jobs:
           api="repos/$GITHUB_REPOSITORY/actions/workflows/r5-product-test-publication.yml/runs"
           run_id="$(gh api --method GET "$api" -f head_sha="$GITHUB_SHA" -f event=push -f status=success -F per_page=100 | jq -er --arg sha "$GITHUB_SHA" '[.workflow_runs[] | select(.head_sha == $sha and .conclusion == "success" and .event == "push" and (.head_branch | test("^(fix|feature)/")) and .head_repository.id == 1483096369)] | first | .id')"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" | jq -e '[.jobs[] | select(.name == "verify" and .conclusion == "success")] | length == 1'
-          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name sam-debug-verified --dir /tmp/r5-stage
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name sam-gui-verified --dir /tmp/r5-stage
           echo "VERIFIED CANDIDATE RUN $run_id SOURCE $GITHUB_SHA"
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/debug --tag debug-scriptable-test-v0.1.0
-          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/sam --tag sam-scriptable-test-v0.5.1
+          python3 src/r5-test/publish-test.py --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --dir /tmp/r5-stage/sam --tag sam-scriptable-test-v0.5.2
