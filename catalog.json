@@ -1,0 +1,29 @@
+{
+  "schema": "sam-catalog/v1",
+  "apps": [
+    {
+      "id": "sam",
+      "name": "SAM",
+      "file": "SAM.js",
+      "repo": "s10459020/SAM",
+      "repoId": 1483096369,
+      "contract": "scriptable-script/v1",
+      "channels": [
+        "official",
+        "test"
+      ]
+    },
+    {
+      "id": "moneywidget",
+      "name": "MoneyWidget",
+      "file": "MoneyWidget.js",
+      "repo": "s10459020/MoneyWidget",
+      "repoId": 1481589629,
+      "contract": "scriptable-script/v1",
+      "channels": [
+        "official",
+        "test"
+      ]
+    }
+  ]
+}
